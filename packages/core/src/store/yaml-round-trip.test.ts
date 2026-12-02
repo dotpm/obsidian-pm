@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_PALETTE_COLOR,
   DEFAULT_PROJECT_COLOR,
+  makeDefaultFilter,
+  makeDefaultSort,
   makeProject,
   makeTask,
   type FilterCondition,
@@ -255,6 +257,24 @@ describe('project round-trip', () => {
     expect(project.savedViews).toEqual([view])
   })
 
+  it('keeps a calendar view with its fields', () => {
+    const p = makeProject('P', 'Projects/P.md')
+    const view: SavedView = {
+      id: 'v-cal',
+      name: 'Calendar',
+      filter: makeDefaultFilter(),
+      sort: makeDefaultSort(),
+      fields: { calendar: { visible: ['title', 'assignees'] } },
+      viewMode: 'calendar'
+    }
+    p.savedViews = [view]
+    p.config = { defaultView: 'calendar' }
+
+    const { project } = roundTripProject(p)
+    expect(project.savedViews).toEqual([view])
+    expect(project.config?.defaultView).toBe('calendar')
+  })
+
   it('keeps the open end of a between in place', () => {
     const p = makeProject('P', 'Projects/P.md')
     const conditions: FilterCondition[] = [
@@ -375,7 +395,7 @@ describe('project round-trip', () => {
     const fields = {
       table: { visible: ['title', 3, 'due'], widths: { due: 88.4, status: -5, time: 'wide' } },
       kanban: { visible: 'tags' },
-      calendar: { visible: ['due'] }
+      agenda: { visible: ['due'] }
     }
     const fm = {
       savedViews: [

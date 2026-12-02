@@ -1,0 +1,249 @@
+/* The parent must not scroll: the grid scrolls on its own, under the toolbar and weekday names. */
+.pm-content--calendar {
+  overflow: hidden;
+}
+
+.pm-calendar-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  padding: 0 16px 16px;
+  box-sizing: border-box;
+}
+
+.pm-cal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  flex-shrink: 0;
+}
+.pm-cal-nav {
+  display: flex;
+  gap: 2px;
+}
+.pm-cal-title {
+  margin: 0;
+  font-size: var(--font-ui-medium);
+  font-weight: 600;
+}
+/* Month names are lowercase in many languages, but the title starts a line. */
+.pm-cal-title::first-letter {
+  text-transform: uppercase;
+}
+.pm-cal-undated {
+  margin-left: auto;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.pm-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.pm-cal-weekday {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-cal-weekday--weekend {
+  color: var(--text-faint);
+}
+
+.pm-cal-grid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+/* One week: the days fill every row, and entries sit on the lanes between the day numbers and the last row. */
+.pm-cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows:
+    var(--pm-cal-head) repeat(var(--pm-cal-lanes), var(--pm-cal-lane))
+    minmax(var(--pm-cal-lane), 1fr);
+}
+/* Keep in step with MIN_WEEK_ROW in CalendarView. */
+.pm-cal-grid--month .pm-cal-week {
+  flex: 1 0 96px;
+  overflow: hidden;
+}
+.pm-cal-grid--week .pm-cal-week {
+  flex: 1 0 auto;
+}
+
+.pm-cal-day {
+  grid-column: var(--pm-cal-col);
+  grid-row: 1 / -1;
+  min-width: 0;
+  border-right: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.pm-cal-day--off {
+  background: color-mix(in srgb, var(--background-secondary) 60%, transparent);
+}
+.pm-cal-day--outside {
+  background: var(--background-secondary);
+}
+.pm-cal-day--drop {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+
+.pm-cal-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--pm-cal-head);
+  padding: 3px 4px 0 6px;
+  box-sizing: border-box;
+}
+.pm-cal-day-number {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 99px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-normal);
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+.pm-cal-day-number--link {
+  cursor: pointer;
+}
+.pm-cal-day-number--link:hover {
+  background: var(--background-modifier-hover);
+}
+.pm-cal-day--outside .pm-cal-day-number {
+  color: var(--text-faint);
+}
+.pm-cal-day--today .pm-cal-day-number,
+.pm-cal-day--today .pm-cal-day-number--link:hover {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+.pm-cal-day-add {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  --icon-size: 14px;
+}
+.pm-cal-day:hover .pm-icon-btn--hover-only {
+  opacity: 1;
+}
+
+.pm-cal-entry {
+  --pm-cal-color: var(--interactive-accent);
+  grid-column: var(--pm-cal-col) / span var(--pm-cal-span);
+  grid-row: var(--pm-cal-row);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: calc(var(--pm-cal-lane) - 2px);
+  margin: 1px 4px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-left: 3px solid var(--pm-cal-color);
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--pm-cal-color) 22%, var(--background-primary));
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.pm-cal-entry:hover {
+  background: color-mix(in srgb, var(--pm-cal-color) 36%, var(--background-primary));
+}
+.pm-cal-entry:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+/* A task running on from the week before or into the next one reaches the edge of the row. */
+.pm-cal-entry--before {
+  margin-left: 0;
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.pm-cal-entry--after {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.pm-cal-entry--done {
+  opacity: 0.65;
+}
+.pm-cal-entry--done .pm-cal-entry-title {
+  text-decoration: line-through;
+}
+.pm-cal-entry--overdue .pm-cal-entry-title {
+  color: var(--text-error);
+}
+.pm-cal-entry--dragging {
+  opacity: 0.4;
+}
+
+.pm-cal-entry-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--pm-cal-color);
+  --icon-size: 12px;
+}
+.pm-cal-entry-project {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--pm-cal-project);
+}
+.pm-cal-entry-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pm-cal-entry-aside {
+  min-width: 0;
+  flex-shrink: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.pm-cal-more {
+  grid-column: var(--pm-cal-col);
+  grid-row: var(--pm-cal-row);
+  justify-self: start;
+  align-self: start;
+  height: calc(var(--pm-cal-lane) - 2px);
+  margin: 1px 4px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.pm-cal-more:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
