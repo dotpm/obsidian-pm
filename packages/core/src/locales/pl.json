@@ -34,6 +34,7 @@
   "bulk.today": "Dzisiaj ({date})",
   "bulk.tomorrow": "Jutro ({date})",
   "calendar.addOn": "Dodaj zadanie na {date}",
+  "calendar.fiveDays": "5 dni",
   "calendar.more": "jeszcze {count}",
   "calendar.next": "Następny",
   "calendar.previous": "Poprzedni",

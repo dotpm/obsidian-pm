@@ -25,6 +25,7 @@
   "bulk.today": "今天（{date}）",
   "bulk.tomorrow": "明天（{date}）",
   "calendar.addOn": "在 {date} 添加任务",
+  "calendar.fiveDays": "5 天",
   "calendar.more": "还有 {count} 项",
   "calendar.next": "下一页",
   "calendar.previous": "上一页",

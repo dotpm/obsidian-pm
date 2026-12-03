@@ -28,6 +28,7 @@
   "bulk.today": "Today ({date})",
   "bulk.tomorrow": "Tomorrow ({date})",
   "calendar.addOn": "Add task on {date}",
+  "calendar.fiveDays": "5 days",
   "calendar.more": "{count} more",
   "calendar.next": "Next",
   "calendar.previous": "Previous",

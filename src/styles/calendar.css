@@ -40,7 +40,7 @@
 
 .pm-cal-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--pm-cal-cols), minmax(0, 1fr));
   flex-shrink: 0;
   border-bottom: 1px solid var(--background-modifier-border);
 }
@@ -71,7 +71,7 @@
 /* One week: the days fill every row, and entries sit on the lanes between the day numbers and the last row. */
 .pm-cal-week {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--pm-cal-cols), minmax(0, 1fr));
   grid-template-rows:
     var(--pm-cal-head) repeat(var(--pm-cal-lanes), var(--pm-cal-lane))
     minmax(var(--pm-cal-lane), 1fr);
@@ -81,7 +81,9 @@
   flex: 1 0 96px;
   overflow: hidden;
 }
-.pm-cal-grid--week .pm-cal-week {
+/* A week or five days is one row that fills the pane and grows to show every entry. */
+.pm-cal-grid--week .pm-cal-week,
+.pm-cal-grid--fiveDays .pm-cal-week {
   flex: 1 0 auto;
 }
 
@@ -97,6 +99,9 @@
 }
 .pm-cal-day--outside {
   background: var(--background-secondary);
+}
+.pm-cal-day--range {
+  background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
 }
 .pm-cal-day--drop {
   background: var(--background-modifier-hover);
@@ -150,6 +155,7 @@
 
 .pm-cal-entry {
   --pm-cal-color: var(--interactive-accent);
+  position: relative;
   grid-column: var(--pm-cal-col) / span var(--pm-cal-span);
   grid-row: var(--pm-cal-row);
   display: flex;
@@ -198,6 +204,47 @@
 }
 .pm-cal-entry--dragging {
   opacity: 0.4;
+}
+.pm-cal-entry--stretching {
+  outline: 2px solid var(--pm-cal-color);
+  outline-offset: 1px;
+}
+
+/* The grips on a task's own ends; an end that runs on into another row has none. */
+.pm-cal-stretch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+.pm-cal-stretch--start {
+  left: 0;
+}
+.pm-cal-stretch--end {
+  right: 0;
+}
+.pm-cal-stretch::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--pm-cal-color);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.pm-cal-entry:hover .pm-cal-stretch::after,
+.pm-cal-entry--stretching .pm-cal-stretch::after {
+  opacity: 0.9;
+}
+.pm-cal-stretching,
+.pm-cal-stretching .pm-cal-entry,
+.pm-cal-stretching .pm-cal-day {
+  cursor: ew-resize;
+  user-select: none;
 }
 
 .pm-cal-entry-icon {

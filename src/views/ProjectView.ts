@@ -129,7 +129,9 @@ const modeLabel = (mode: ViewMode): string =>
     kanban: t('views.kanban'),
     calendar: t('views.calendar')
   })[mode]
-const granularityLabel = (granularity: GanttGranularity | CalendarScale): string => t(`granularity.${granularity}`)
+const granularityLabel = (granularity: GanttGranularity): string => t(`granularity.${granularity}`)
+const calendarScaleLabel = (scale: CalendarScale): string =>
+  scale === 'fiveDays' ? t('calendar.fiveDays') : granularityLabel(scale)
 /** The modes that order tasks by the view's sort; the timeline and the calendar order them by date. */
 const sortsTasks = (mode: ViewMode): boolean => mode === 'table' || mode === 'kanban'
 
@@ -181,7 +183,7 @@ export class ProjectView extends ItemView {
   /** Percent of the scale's day width. Kept per device, not in the view. */
   zoom = 100
   granularity: GanttGranularity
-  /** Month or week. Kept per device, like the zoom. */
+  /** Month, week or five days. Kept per device, like the zoom. */
   calendarScale: CalendarScale = 'month'
   /** A day on the calendar page shown; every newly opened view starts on today. */
   private calendarAnchor: Temporal.PlainDate = today()
@@ -1195,7 +1197,7 @@ export class ProjectView extends ItemView {
           id: 'scale',
           icon: 'calendar-range',
           label: t('header.scale'),
-          value: granularityLabel(this.calendarScale),
+          value: calendarScaleLabel(this.calendarScale),
           chip: 'value',
           run: (anchor) => this.openCalendarScaleMenu(anchor)
         }
@@ -1252,7 +1254,7 @@ export class ProjectView extends ItemView {
     for (const scale of CALENDAR_SCALES) {
       menu.addItem((item) =>
         item
-          .setTitle(granularityLabel(scale))
+          .setTitle(calendarScaleLabel(scale))
           .setChecked(scale === this.calendarScale)
           .onClick(() => {
             this.setCalendarScale(scale)

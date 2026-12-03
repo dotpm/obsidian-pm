@@ -31,6 +31,7 @@
   "bulk.today": "Oggi ({date})",
   "bulk.tomorrow": "Domani ({date})",
   "calendar.addOn": "Aggiungi attività il {date}",
+  "calendar.fiveDays": "5 giorni",
   "calendar.more": "altri {count}",
   "calendar.next": "Successivo",
   "calendar.previous": "Precedente",

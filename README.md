@@ -72,7 +72,7 @@ One column per status, or per priority, assignee, tag, type or custom field. Dra
 
 ### Calendar
 
-A month or a week at a time. A task with a start and a due date runs across the days between, one with a single date sits on that day, and milestones are diamonds. Dragging a task to another day moves it and keeps its length, and the plus on a day adds a task there. Subtasks show alongside their parents, and the filter and search apply as in the other views.
+A month, a week or the next five days at a time. A task with a start and a due date runs across the days between, one with a single date sits on that day, and milestones are diamonds. Dragging a task to another day moves it and keeps its length, dragging either end changes that date alone, and the plus on a day adds a task there. Subtasks show alongside their parents, and the filter and search apply as in the other views.
 
 ## Features
 

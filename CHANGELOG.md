@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added a calendar view that lays tasks out by month or week, with drag and drop to reschedule ([#382](https://github.com/dotpm/obsidian-pm/issues/382))
+- Added a calendar view that lays tasks out by month, week or five days, where dragging a task reschedules it and dragging its ends changes its dates ([#382](https://github.com/dotpm/obsidian-pm/issues/382))
 - The task name column in the table can now be resized
 
 ### Fixed

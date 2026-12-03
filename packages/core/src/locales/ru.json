@@ -34,6 +34,7 @@
   "bulk.today": "Сегодня ({date})",
   "bulk.tomorrow": "Завтра ({date})",
   "calendar.addOn": "Добавить задачу на {date}",
+  "calendar.fiveDays": "5 дней",
   "calendar.more": "ещё {count}",
   "calendar.next": "Вперёд",
   "calendar.previous": "Назад",

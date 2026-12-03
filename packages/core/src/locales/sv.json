@@ -28,6 +28,7 @@
   "bulk.today": "Idag ({date})",
   "bulk.tomorrow": "Imorgon ({date})",
   "calendar.addOn": "Lägg till uppgift {date}",
+  "calendar.fiveDays": "5 dagar",
   "calendar.more": "{count} till",
   "calendar.next": "Nästa",
   "calendar.previous": "Föregående",

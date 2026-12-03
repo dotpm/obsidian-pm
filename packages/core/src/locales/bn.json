@@ -28,6 +28,7 @@
   "bulk.today": "আজ ({date})",
   "bulk.tomorrow": "আগামীকাল ({date})",
   "calendar.addOn": "{date} তারিখে কাজ যোগ করুন",
+  "calendar.fiveDays": "৫ দিন",
   "calendar.more": "আরও {count}টি",
   "calendar.next": "পরের",
   "calendar.previous": "আগের",

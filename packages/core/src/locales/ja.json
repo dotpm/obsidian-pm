@@ -25,6 +25,7 @@
   "bulk.today": "今日（{date}）",
   "bulk.tomorrow": "明日（{date}）",
   "calendar.addOn": "{date}にタスクを追加",
+  "calendar.fiveDays": "5日",
   "calendar.more": "他{count}件",
   "calendar.next": "次へ",
   "calendar.previous": "前へ",

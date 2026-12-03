@@ -8,6 +8,7 @@ import {
   shiftAnchor,
   shiftTaskDates,
   startOfWeek,
+  stretchTaskDates,
   taskSpan,
   tasksOnDay,
   type CalendarSpan
@@ -53,6 +54,13 @@ describe('calendarRange', () => {
     expect(calendarRange(date('2026-08-10'), 'month', 1).weeks).toHaveLength(6)
   })
 
+  it('shows five days from the anchor in one row', () => {
+    const range = calendarRange(date('2026-12-03'), 'fiveDays', 1)
+    expect(range.weeks.map(String)).toEqual(['2026-12-03'])
+    expect(range.end.toString()).toBe('2026-12-07')
+    expect(range.columns).toBe(5)
+  })
+
   it('shows one week around the anchor', () => {
     const range = calendarRange(date('2026-12-03'), 'week', 7)
     expect(range.weeks.map(String)).toEqual(['2026-11-29'])
@@ -68,6 +76,11 @@ describe('shiftAnchor', () => {
 
   it('moves a week by seven days', () => {
     expect(shiftAnchor(date('2026-12-03'), 'week', -1).toString()).toBe('2026-11-26')
+  })
+
+  it('moves five days at a time', () => {
+    expect(shiftAnchor(date('2026-12-03'), 'fiveDays', 1).toString()).toBe('2026-12-08')
+    expect(shiftAnchor(date('2026-12-03'), 'fiveDays', -1).toString()).toBe('2026-11-28')
   })
 })
 
@@ -106,6 +119,12 @@ describe('layoutWeek', () => {
     expect(segment).toMatchObject({ col: 0, span: 3, lane: 0, continuesBefore: true, continuesAfter: false })
     const [after] = layoutWeek(spans({ start: '2026-12-05', due: '2026-12-12' }), week)
     expect(after).toMatchObject({ col: 5, span: 2, continuesBefore: false, continuesAfter: true })
+  })
+
+  it('cuts a task at the last of fewer columns', () => {
+    const [segment] = layoutWeek(spans({ start: '2026-12-04', due: '2026-12-09' }), date('2026-12-03'), 5)
+    expect(segment).toMatchObject({ col: 1, span: 4, continuesBefore: false, continuesAfter: true })
+    expect(layoutWeek(spans({ start: '', due: '2026-12-08' }), date('2026-12-03'), 5)).toEqual([])
   })
 
   it('leaves out tasks outside the week', () => {
@@ -157,6 +176,10 @@ describe('hiddenPerDay and tasksOnDay', () => {
     expect(hiddenPerDay(segments, 3)).toEqual([0, 0, 0, 0, 0, 0, 0])
   })
 
+  it('counts one entry per column of a shorter row', () => {
+    expect(hiddenPerDay([], 1, 5)).toEqual([0, 0, 0, 0, 0])
+  })
+
   it('lists the tasks on a day from the top lane down', () => {
     expect(tasksOnDay(segments, 1).map((task) => task.title)).toEqual(['a', 'c', 'b'])
     expect(tasksOnDay(segments, 5)).toEqual([])
@@ -173,5 +196,35 @@ describe('shiftTaskDates', () => {
 
   it('leaves an unset date unset', () => {
     expect(shiftTaskDates(makeTask({ start: '', due: '2026-12-04' }), -2)).toEqual({ start: '', due: '2026-12-02' })
+  })
+})
+
+describe('stretchTaskDates', () => {
+  it('moves the end it drags and keeps the other', () => {
+    const task = makeTask({ start: '2026-12-01', due: '2026-12-04' })
+    expect(stretchTaskDates(task, 'end', date('2026-12-08'))).toEqual({ start: '2026-12-01', due: '2026-12-08' })
+    expect(stretchTaskDates(task, 'start', date('2026-11-28'))).toEqual({ start: '2026-11-28', due: '2026-12-04' })
+  })
+
+  it('stops at the other end, leaving a one-day task', () => {
+    const task = makeTask({ start: '2026-12-01', due: '2026-12-04' })
+    expect(stretchTaskDates(task, 'start', date('2026-12-09'))).toEqual({ start: '2026-12-04', due: '2026-12-04' })
+    expect(stretchTaskDates(task, 'end', date('2026-11-20'))).toEqual({ start: '2026-12-01', due: '2026-12-01' })
+  })
+
+  it('gives a task with one date both', () => {
+    expect(stretchTaskDates(makeTask({ start: '', due: '2026-12-04' }), 'end', date('2026-12-06'))).toEqual({
+      start: '2026-12-04',
+      due: '2026-12-06'
+    })
+    expect(stretchTaskDates(makeTask({ start: '2026-12-04', due: '' }), 'start', date('2026-12-02'))).toEqual({
+      start: '2026-12-02',
+      due: '2026-12-04'
+    })
+  })
+
+  it('leaves milestones and undated tasks alone', () => {
+    expect(stretchTaskDates(makeTask({ type: 'milestone', due: '2026-12-04' }), 'end', date('2026-12-06'))).toBeNull()
+    expect(stretchTaskDates(makeTask({ start: '', due: '' }), 'end', date('2026-12-06'))).toBeNull()
   })
 })

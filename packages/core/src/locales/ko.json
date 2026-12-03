@@ -25,6 +25,7 @@
   "bulk.today": "오늘 ({date})",
   "bulk.tomorrow": "내일 ({date})",
   "calendar.addOn": "{date}에 작업 추가",
+  "calendar.fiveDays": "5일",
   "calendar.more": "{count}개 더 보기",
   "calendar.next": "다음",
   "calendar.previous": "이전",

@@ -32,6 +32,7 @@ import {
   shiftAnchor,
   shiftTaskDates,
   showMenuBelow,
+  stretchTaskDates,
   taskSpan,
   tasksOnDay
 } from '@dotpm/ui'
@@ -61,14 +62,19 @@ interface CalendarDrag {
 }
 
 /**
- * The tasks in scope laid out on a month or a week: a task with a start and a due date
- * runs across the days between, one with a single date sits on it. Dragging an entry to
- * another day moves its dates and keeps its length.
+ * The tasks in scope laid out on a month, a week or five days: a task with a start and a
+ * due date runs across the days between, one with a single date sits on it. Dragging an
+ * entry to another day moves its dates and keeps its length; dragging one of its ends
+ * moves that date alone.
  */
 export class CalendarView implements SubView {
   private gridEl: HTMLElement | null = null
   private drag: CalendarDrag | null = null
   private dropEl: HTMLElement | null = null
+  /** Set while an end is dragged, so the entry neither starts a move nor opens on release. */
+  private stretching = false
+  /** Days per row on the page drawn. */
+  private columns = 7
   private lanes = MONTH_LANES_FALLBACK
   private resizeObserver: ResizeObserver | null = null
   private cleanupFns: (() => void)[] = []
@@ -119,6 +125,8 @@ export class CalendarView implements SubView {
 
     const range = calendarRange(this.state.anchor, this.state.scale, this.firstDay)
     const { spans, undated } = this.visibleSpans()
+    this.columns = range.columns
+    this.container.setCssProps({ '--pm-cal-cols': String(range.columns) })
     this.renderToolbar(undated)
     this.renderWeekdays(range.start)
     const grid = this.container.createDiv(`pm-cal-grid pm-cal-grid--${this.state.scale}`)
@@ -159,13 +167,13 @@ export class CalendarView implements SubView {
     if (undated) bar.createSpan({ cls: 'pm-cal-undated', text: t('calendar.undated', { count: undated }) })
   }
 
-  /** "December 2026", or the week's first and last day. */
+  /** "December 2026", or the first and last day shown. */
   private periodTitle(): string {
     const { anchor, scale } = this.state
     if (scale === 'month') {
       return new Intl.DateTimeFormat(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(utc(anchor))
     }
-    const range = calendarRange(anchor, 'week', this.firstDay)
+    const range = calendarRange(anchor, scale, this.firstDay)
     const format = new Intl.DateTimeFormat(locale(), {
       month: 'short',
       day: 'numeric',
@@ -178,7 +186,7 @@ export class CalendarView implements SubView {
   private renderWeekdays(start: Temporal.PlainDate): void {
     const row = this.container.createDiv('pm-cal-weekdays')
     const format = new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone: 'UTC' })
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < this.columns; i++) {
       const day = start.add({ days: i })
       const cell = row.createDiv({ cls: 'pm-cal-weekday', text: format.format(utc(day)) })
       if (day.dayOfWeek >= 6) cell.addClass('pm-cal-weekday--weekend')
@@ -211,7 +219,7 @@ export class CalendarView implements SubView {
   }
 
   private renderWeek(grid: HTMLElement, weekStart: Temporal.PlainDate, spans: CalendarSpan[]): void {
-    const segments = layoutWeek(spans, weekStart)
+    const segments = layoutWeek(spans, weekStart, this.columns)
     const month = this.state.scale === 'month'
     // A week shows every lane it uses, and at least one, since the grid needs a row to repeat.
     const used = segments.reduce((most, segment) => Math.max(most, segment.lane + 1), 1)
@@ -224,13 +232,13 @@ export class CalendarView implements SubView {
     })
 
     const days: HTMLElement[] = []
-    for (let col = 0; col < 7; col++) days.push(this.renderDay(row, weekStart.add({ days: col }), col))
+    for (let col = 0; col < this.columns; col++) days.push(this.renderDay(row, weekStart.add({ days: col }), col))
 
     for (const segment of segments) {
       if (segment.lane < lanes) this.renderEntry(row, segment, weekStart)
     }
     if (month) {
-      hiddenPerDay(segments, lanes).forEach((hidden, col) => {
+      hiddenPerDay(segments, lanes, this.columns).forEach((hidden, col) => {
         if (hidden) this.renderMore(row, segments, col, lanes, hidden)
       })
     }
@@ -327,7 +335,13 @@ export class CalendarView implements SubView {
     entry.setAttr('role', 'button')
     entry.setAttr('tabindex', '0')
     entry.draggable = true
-    entry.addEventListener('click', () => this.openTask(task))
+    if (task.type !== 'milestone') {
+      if (!segment.continuesBefore) this.renderStretchHandle(entry, task, 'start')
+      if (!segment.continuesAfter) this.renderStretchHandle(entry, task, 'end')
+    }
+    entry.addEventListener('click', () => {
+      if (!this.stretching) this.openTask(task)
+    })
     entry.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return
       e.preventDefault()
@@ -338,6 +352,10 @@ export class CalendarView implements SubView {
       this.openContextMenu(task, e)
     })
     entry.addEventListener('dragstart', (e) => {
+      if (this.stretching) {
+        e.preventDefault()
+        return
+      }
       // The day under the pointer is the one that lands on the drop target.
       const rect = entry.getBoundingClientRect()
       const offset = Math.floor(((e.clientX - rect.left) / Math.max(1, rect.width)) * segment.span)
@@ -386,7 +404,8 @@ export class CalendarView implements SubView {
   private attachDrop(row: HTMLElement, weekStart: Temporal.PlainDate, days: HTMLElement[]): void {
     const colAt = (e: DragEvent): number => {
       const rect = row.getBoundingClientRect()
-      return Math.min(6, Math.max(0, Math.floor(((e.clientX - rect.left) / Math.max(1, rect.width)) * 7)))
+      const col = Math.floor(((e.clientX - rect.left) / Math.max(1, rect.width)) * this.columns)
+      return Math.min(this.columns - 1, Math.max(0, col))
     }
     row.addEventListener('dragover', (e) => {
       if (!this.drag) return
@@ -406,7 +425,7 @@ export class CalendarView implements SubView {
         if (!drag) return
         e.preventDefault()
         const days = daysBetween(drag.grabbed, weekStart.add({ days: colAt(e) }))
-        if (days) await this.moveTask(drag.task, days)
+        if (days) await this.saveDates(drag.task, shiftTaskDates(drag.task, days))
       })
     )
   }
@@ -418,19 +437,83 @@ export class CalendarView implements SubView {
     el?.addClass('pm-cal-day--drop')
   }
 
-  /** Moves the task's dates by `days`, as one step undo can take back. */
-  private async moveTask(task: Task, days: number): Promise<void> {
+  /** A grip on an end of the entry: dragging it to another day moves that date alone. */
+  private renderStretchHandle(entry: HTMLElement, task: Task, edge: 'start' | 'end'): void {
+    const handle = entry.createDiv(`pm-cal-stretch pm-cal-stretch--${edge}`)
+    handle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return
+      // Holding the default back keeps the entry from starting a move instead.
+      e.preventDefault()
+      e.stopPropagation()
+      this.startStretch(entry, task, edge)
+    })
+  }
+
+  /** Follows the pointer from day to day, shading the days the task would cover, and saves on release. */
+  private startStretch(entry: HTMLElement, task: Task, edge: 'start' | 'end'): void {
+    const span = taskSpan(task)
+    if (!span) return
+    const held = edge === 'start' ? span.start.toString() : span.end.toString()
+    let target: Temporal.PlainDate | null = null
+    this.stretching = true
+    entry.addClass('pm-cal-entry--stretching')
+    activeDocument.body.addClass('pm-cal-stretching')
+
+    const onMove = (e: MouseEvent): void => {
+      const day = this.dayAt(e.clientX, e.clientY)
+      if (!day) return
+      target = day
+      this.shadeRange(stretchTaskDates(task, edge, day))
+    }
+    const finish = (): void => {
+      activeDocument.removeEventListener('mousemove', onMove)
+      activeDocument.removeEventListener('mouseup', onUp)
+      activeDocument.body.removeClass('pm-cal-stretching')
+      entry.removeClass('pm-cal-entry--stretching')
+      this.shadeRange(null)
+      // The click that follows the release lands on the entry; let it pass before entries open again.
+      window.setTimeout(() => (this.stretching = false), 0)
+    }
+    const onUp = safeAsync(async () => {
+      finish()
+      const patch = target && stretchTaskDates(task, edge, target)
+      const moved = patch && (edge === 'start' ? patch.start : patch.due) !== held
+      if (patch && moved) await this.saveDates(task, patch)
+    })
+    activeDocument.addEventListener('mousemove', onMove)
+    activeDocument.addEventListener('mouseup', onUp)
+    this.cleanupFns.push(finish)
+  }
+
+  /** The day of the calendar under a point, read from the day cell beneath any entries there. */
+  private dayAt(x: number, y: number): Temporal.PlainDate | null {
+    const cell = activeDocument
+      .elementsFromPoint(x, y)
+      .find((el) => el.classList.contains('pm-cal-day') && this.container.contains(el))
+    const iso = cell instanceof HTMLElement ? cell.dataset.date : undefined
+    return iso ? Temporal.PlainDate.from(iso) : null
+  }
+
+  /** Shades the days from `range.start` to `range.due`, or clears the shading. */
+  private shadeRange(range: Pick<Task, 'start' | 'due'> | null): void {
+    for (const cell of Array.from(this.container.querySelectorAll<HTMLElement>('.pm-cal-day'))) {
+      const iso = cell.dataset.date ?? ''
+      cell.toggleClass('pm-cal-day--range', !!range && range.start <= iso && iso <= range.due)
+    }
+  }
+
+  /** Writes new dates for the task, as one step undo can take back. */
+  private async saveDates(task: Task, patch: Pick<Task, 'start' | 'due'>): Promise<void> {
     const owner = this.scope.projectOf(task.id)
     if (!owner) return
     const taskId = task.id
     const before = { start: task.start, due: task.due }
-    const patch = shiftTaskDates(task, days)
     const { store } = this.plugin
     try {
       await store.updateTask(owner, taskId, patch)
     } catch (err) {
       new Notice(t('gantt.saveDateFailed'))
-      console.error('CalendarView: moving a task failed', err)
+      console.error('CalendarView: saving task dates failed', err)
       return
     }
     this.plugin.pushUndo({
