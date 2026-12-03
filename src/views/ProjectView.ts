@@ -12,6 +12,8 @@ import {
   type TaskQuery,
   type ViewFields,
   type ViewMode,
+  Temporal,
+  VIEW_MODES,
   flattenTasks,
   shownFields,
   withDefault,
@@ -29,6 +31,7 @@ import {
   makeId,
   matchesQuery,
   t,
+  today,
   tn
 } from '@dotpm/core'
 import {
@@ -46,6 +49,8 @@ import {
   boardCandidates,
   boardColumns,
   boardField,
+  CALENDAR_SCALES,
+  type CalendarScale,
   ChipButton,
   clampZoom,
   MAX_ZOOM,
@@ -95,6 +100,7 @@ import { TableView } from './table/TableView'
 import type { ExportViewState } from '../export/snapshot'
 import { GanttView } from './gantt/GanttView'
 import { KanbanView } from './KanbanView'
+import { CalendarView } from './CalendarView'
 import { openTaskModal } from '#ui/ModalFactory'
 import { exportViewAsHtml } from '../export/exportView'
 import { collapsedTaskIds, setAllCollapsed } from './collapse'
@@ -109,12 +115,25 @@ interface ProjectViewState {
   [key: string]: unknown
 }
 
-const MODES: ViewMode[] = ['table', 'gantt', 'kanban']
-const MODE_ICONS: Record<ViewMode, string> = { table: 'table', gantt: 'chart-gantt', kanban: 'kanban' }
+const MODE_ICONS: Record<ViewMode, string> = {
+  table: 'table',
+  gantt: 'chart-gantt',
+  kanban: 'kanban',
+  calendar: 'calendar-days'
+}
 const SCOPE_ICONS = { picked: 'layers', folder: 'folder', vault: 'vault' }
 const modeLabel = (mode: ViewMode): string =>
-  ({ table: t('views.table'), gantt: t('views.gantt'), kanban: t('views.kanban') })[mode]
+  ({
+    table: t('views.table'),
+    gantt: t('views.gantt'),
+    kanban: t('views.kanban'),
+    calendar: t('views.calendar')
+  })[mode]
 const granularityLabel = (granularity: GanttGranularity): string => t(`granularity.${granularity}`)
+const calendarScaleLabel = (scale: CalendarScale): string =>
+  scale === 'fiveDays' ? t('calendar.fiveDays') : granularityLabel(scale)
+/** The modes that order tasks by the view's sort; the timeline and the calendar order them by date. */
+const sortsTasks = (mode: ViewMode): boolean => mode === 'table' || mode === 'kanban'
 
 function ends(list: { label: string }[]): [string, string] | undefined {
   return list.length ? [list[0].label, list[list.length - 1].label] : undefined
@@ -164,6 +183,10 @@ export class ProjectView extends ItemView {
   /** Percent of the scale's day width. Kept per device, not in the view. */
   zoom = 100
   granularity: GanttGranularity
+  /** Month, week or five days. Kept per device, like the zoom. */
+  calendarScale: CalendarScale = 'month'
+  /** A day on the calendar page shown; every newly opened view starts on today. */
+  private calendarAnchor: Temporal.PlainDate = today()
   private subview: SubView | null = null
   private headerEl!: HTMLElement
   private bodyEl!: HTMLElement
@@ -216,7 +239,8 @@ export class ProjectView extends ItemView {
   /** The mode, filter, sort and scale a reader of an export starts from. */
   exportState(): ExportViewState {
     return {
-      mode: this.currentView,
+      // The exported page has no calendar, so a calendar exports as the table of the same tasks.
+      mode: this.currentView === 'calendar' ? 'table' : this.currentView,
       filter: structuredClone(this.query.filter),
       sort: structuredClone(this.sort),
       group: structuredClone(this.group),
@@ -367,6 +391,8 @@ export class ProjectView extends ItemView {
     }
     this.loadFilterFromSettings()
     this.zoom = clampZoom(Number(this.app.loadLocalStorage(this.zoomKey())) || 100)
+    this.calendarScale =
+      CALENDAR_SCALES.find((s) => s === this.app.loadLocalStorage(this.calendarScaleKey())) ?? 'month'
     this.queryBarOpen = countActiveFilters(this.query.filter) > 0
     refreshTabTitle(this.leaf)
     this.renderHeader()
@@ -665,9 +691,9 @@ export class ProjectView extends ItemView {
     showMenuBelow(menu, anchor)
   }
 
-  /** The three modes with the current one checked, then the project's overview when there is one project. */
+  /** The modes with the current one checked, then the project's overview when there is one project. */
   private addModeItems(menu: PlatformMenu, scope: ProjectScope, primary: Project): void {
-    for (const mode of MODES) {
+    for (const mode of VIEW_MODES) {
       menu.addItem((item) =>
         item
           .setTitle(modeLabel(mode))
@@ -806,7 +832,7 @@ export class ProjectView extends ItemView {
     this.sortButton = null
     this.groupButton = null
     this.fieldsButton = null
-    if (this.currentView !== 'gantt') {
+    if (sortsTasks(this.currentView)) {
       const sortButton = new ChipButton(parent).setAriaLabel(t('header.sort'))
       sortButton.onClick(() => this.openSort(sortButton.el))
       this.sortButton = sortButton
@@ -929,7 +955,7 @@ export class ProjectView extends ItemView {
         onOpen: () => this.openFilter()
       }
     ]
-    if (this.currentView !== 'gantt') {
+    if (sortsTasks(this.currentView)) {
       query.push({
         icon: 'arrow-down-up',
         label: t('header.sort'),
@@ -1048,7 +1074,7 @@ export class ProjectView extends ItemView {
           )
       })
     }
-    if (this.currentView !== 'gantt') {
+    if (sortsTasks(this.currentView)) {
       tabs.push({
         id: 'sort',
         label: t('header.sort'),
@@ -1152,11 +1178,32 @@ export class ProjectView extends ItemView {
 
   /**
    * The mode's own controls in their order: on the timeline Today, the scale, the zoom and the
-   * non-working days, then collapse on anything but the board. The options slot, the Tune list
-   * and the More menu all draw this list; `zoom` stands for the stepper, which each draws its own way.
+   * non-working days, on the calendar Today and the scale, then collapse on the table and the
+   * timeline. The options slot, the Tune list and the More menu all draw this list; `zoom`
+   * stands for the stepper, which each draws its own way.
    */
   private viewOptions(scope: ProjectScope): (ViewOption | 'zoom')[] {
     const options: (ViewOption | 'zoom')[] = []
+    if (this.currentView === 'calendar') {
+      options.push(
+        {
+          id: 'today',
+          icon: 'calendar-check',
+          label: t('gantt.today'),
+          chip: 'label',
+          run: () => this.scrollToToday()
+        },
+        {
+          id: 'scale',
+          icon: 'calendar-range',
+          label: t('header.scale'),
+          value: calendarScaleLabel(this.calendarScale),
+          chip: 'value',
+          run: (anchor) => this.openCalendarScaleMenu(anchor)
+        }
+      )
+      return options
+    }
     if (this.currentView === 'gantt') {
       options.push(
         {
@@ -1184,7 +1231,7 @@ export class ProjectView extends ItemView {
         }
       )
     }
-    if (this.currentView !== 'kanban') {
+    if (this.currentView === 'table' || this.currentView === 'gantt') {
       const anyCollapsed = collapsedTaskIds(this.plugin.settings, scope.projects).size > 0
       options.push({
         id: 'collapse',
@@ -1199,6 +1246,35 @@ export class ProjectView extends ItemView {
 
   private scrollToToday(): void {
     if (this.subview instanceof GanttView) this.subview.scrollToToday()
+    if (this.subview instanceof CalendarView) this.subview.go(0)
+  }
+
+  private openCalendarScaleMenu(anchor: HTMLElement): void {
+    const menu = new Menu()
+    for (const scale of CALENDAR_SCALES) {
+      menu.addItem((item) =>
+        item
+          .setTitle(calendarScaleLabel(scale))
+          .setChecked(scale === this.calendarScale)
+          .onClick(() => {
+            this.setCalendarScale(scale)
+            this.renderCurrentView()
+          })
+      )
+    }
+    showMenuBelow(menu, anchor)
+  }
+
+  private calendarScaleKey(): string {
+    return `dotpm-calendar-scale:${this.projectScope?.key ?? ''}`
+  }
+
+  /** Keeps the scale on this device and brings the header's scale chip up to date. */
+  private setCalendarScale(scale: CalendarScale): void {
+    if (scale === this.calendarScale) return
+    this.calendarScale = scale
+    this.app.saveLocalStorage(this.calendarScaleKey(), scale === 'month' ? null : scale)
+    this.renderHeader()
   }
 
   private openScaleMenu(anchor: HTMLElement): void {
@@ -1562,8 +1638,25 @@ export class ProjectView extends ItemView {
           (anchor) => this.openGroup(anchor)
         )
         break
+      case 'calendar':
+        this.subview = new CalendarView(
+          this.bodyEl,
+          scope,
+          this.plugin,
+          () => this.refreshProject(),
+          this.query,
+          this.fields,
+          this.keyScope,
+          { scale: this.calendarScale, anchor: this.calendarAnchor },
+          (state) => {
+            this.calendarAnchor = state.anchor
+            this.setCalendarScale(state.scale)
+          }
+        )
+        break
     }
     this.bodyEl.toggleClass('pm-content--kanban', this.currentView === 'kanban')
+    this.bodyEl.toggleClass('pm-content--calendar', this.currentView === 'calendar')
     this.subview?.render()
   }
 

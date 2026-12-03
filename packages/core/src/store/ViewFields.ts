@@ -3,24 +3,32 @@ import { t } from '../i18n'
 
 /**
  * The built-in fields each presentation can show, in their default order: table columns,
- * what a board card carries, and the text beside a timeline bar. Custom fields follow as
+ * what a board card carries, the text beside a timeline bar, and what a calendar entry
+ * shows after its title. Custom fields follow as
  * `cf:<id>`. `project` exists only while a view covers several projects, and on a board
  * `subtasks` puts each subtask on a card of its own.
  */
 const BUILT_IN: Record<ViewMode, string[]> = {
   table: ['title', 'project', 'status', 'priority', 'assignees', 'due', 'progress', 'time'],
   kanban: ['priority', 'description', 'time', 'tags', 'progress', 'project', 'assignees', 'due', 'subtasks'],
-  gantt: ['title', 'assignees', 'progress', 'dates', 'status', 'priority']
+  gantt: ['title', 'assignees', 'progress', 'dates', 'status', 'priority'],
+  calendar: ['title', 'project', 'assignees', 'progress', 'status', 'priority']
 }
 
 const HIDDEN_BY_DEFAULT: Record<ViewMode, ReadonlySet<string>> = {
   table: new Set(),
   kanban: new Set(['description', 'subtasks']),
-  gantt: new Set(['assignees', 'progress', 'dates', 'status', 'priority'])
+  gantt: new Set(['assignees', 'progress', 'dates', 'status', 'priority']),
+  calendar: new Set(['assignees', 'progress', 'status', 'priority'])
 }
 
 /** A table shows custom fields until told otherwise; a card or a bar label only once asked. */
-const CUSTOM_SHOWN_BY_DEFAULT: Record<ViewMode, boolean> = { table: true, kanban: false, gantt: false }
+const CUSTOM_SHOWN_BY_DEFAULT: Record<ViewMode, boolean> = {
+  table: true,
+  kanban: false,
+  gantt: false,
+  calendar: false
+}
 
 export const DEFAULT_COLUMN_WIDTHS: Record<string, number> = {
   project: 130,
