@@ -1,6 +1,6 @@
 {
-  "id": "project-manager",
-  "name": "dotpm",
+  "id": "dotxpm",
+  "name": "dotxpm",
   "version": "2.6.0",
   "minAppVersion": "1.13.0",
   "description": "Project management over plain Markdown notes. Table, Gantt and Kanban views with scheduling, dependencies and custom fields, plus a local API for agents and scripts.",

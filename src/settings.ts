@@ -56,6 +56,18 @@ export class PMSettingTab extends PluginSettingTab {
               placeholder: t('settings.projectsFolder.placeholder')
             }
           },
+          {
+            name: t('settings.dailyNotesFolder.name'),
+            desc: t('settings.dailyNotesFolder.desc'),
+            aliases: ['daily notes', 'journal', 'notes'],
+            control: { type: 'folder', key: 'dailyNotesFolder', defaultValue: 'Daily Notes' }
+          },
+          {
+            name: t('settings.dailyNoteTemplate.name'),
+            desc: t('settings.dailyNoteTemplate.desc'),
+            aliases: ['daily template'],
+            control: { type: 'text', key: 'dailyNoteTemplate', placeholder: 'Templates/Daily template.md' }
+          },
           this.excludedFoldersPage(),
           {
             name: t('settings.projectSurface.name'),

@@ -77,7 +77,7 @@ import {
   ViewHeader
 } from '@dotpm/ui'
 
-export const PM_STYLEGUIDE_VIEW_TYPE = 'pm-styleguide'
+export const PM_STYLEGUIDE_VIEW_TYPE = 'dotxpm-styleguide'
 
 const noop = (): void => undefined
 const noopAsync = (): Promise<void> => Promise.resolve()

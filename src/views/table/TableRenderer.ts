@@ -222,10 +222,13 @@ function attachColumnResize(th: HTMLElement, id: string, ctx: TableContext): voi
       handle.removeEventListener('pointerup', up)
       handle.removeEventListener('pointercancel', up)
       th.removeClass('is-resizing', 'is-hiding')
-      headers.forEach((cell, i) => cell.setCssStyles(startStyles[i]))
+      headers.forEach((cell, i) => {
+        cell.setCssStyles(startStyles[i])
+      })
       table?.setCssStyles({ width: '' })
       if (width === startWidth) return
-      const list = (ctx.fields.table ??= { visible: [...ctx.columns] })
+      ctx.fields.table ??= { visible: [...ctx.columns] }
+      const list = ctx.fields.table
       if (!isTitle && width < HIDE_BELOW) {
         list.visible = ctx.columns.filter((column) => column !== id)
         if (list.widths) Reflect.deleteProperty(list.widths, id)

@@ -35,7 +35,7 @@ import { confirmDialog } from '#ui/ModalFactory'
 import { renderPersonPicker } from '#ui/PersonPicker'
 import { renderPriorityListEditor, renderStatusListEditor } from '#ui/PaletteListEditor'
 
-export const PM_PROJECT_EDIT_VIEW_TYPE = 'pm-project-edit'
+export const PM_PROJECT_EDIT_VIEW_TYPE = 'dotxpm-project-edit'
 
 export interface ProjectEditState {
   filePath?: string

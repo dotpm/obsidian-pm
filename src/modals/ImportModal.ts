@@ -241,7 +241,9 @@ export class ImportModal extends Modal {
     if (!fileListContainer) return
 
     const items = fileListContainer.querySelectorAll('.import-file-item')
-    items.forEach((item) => item.remove())
+    items.forEach((item) => {
+      item.remove()
+    })
 
     this.filteredFiles.forEach((item) => {
       const row = fileListContainer.createDiv('import-file-item suggestion-item')

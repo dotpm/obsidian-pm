@@ -28,7 +28,9 @@ export interface CustomFieldListEditorOpts {
 export function renderCustomFieldListEditor(container: HTMLElement, opts: CustomFieldListEditorOpts): void {
   const rerender = opts.redraw ?? ((): void => renderCustomFieldListEditor(container, opts))
   container.empty()
-  opts.fields.forEach((field, index) => renderRow(container, field, index, opts, rerender))
+  opts.fields.forEach((field, index) => {
+    renderRow(container, field, index, opts, rerender)
+  })
   renderAddButton(container, t('settings.customFields.add'), () => {
     opts.fields.push({ id: makeId(), name: t('settings.customFields.newLabel'), type: 'text', options: [] })
     opts.onChanged()

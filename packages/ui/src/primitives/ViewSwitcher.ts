@@ -22,7 +22,9 @@ export class ViewSwitcher<T extends string> {
       btn.extraSettingsEl.addClass('pm-view-btn')
       if (opt.id === props.active) btn.extraSettingsEl.addClass('pm-view-btn--active')
       btn.onClick(() => {
-        this.el.querySelectorAll('.pm-view-btn').forEach((b) => b.removeClass('pm-view-btn--active'))
+        this.el.querySelectorAll('.pm-view-btn').forEach((b) => {
+          b.removeClass('pm-view-btn--active')
+        })
         btn.extraSettingsEl.addClass('pm-view-btn--active')
         props.onChange(opt.id)
       })

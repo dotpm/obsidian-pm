@@ -99,7 +99,7 @@ import { openTaskModal } from '#ui/ModalFactory'
 import { exportViewAsHtml } from '../export/exportView'
 import { collapsedTaskIds, setAllCollapsed } from './collapse'
 
-export const PM_PROJECT_VIEW_TYPE = 'pm-project'
+export const PM_PROJECT_VIEW_TYPE = 'dotxpm-project'
 
 interface ProjectViewState {
   scope?: ScopeSpec

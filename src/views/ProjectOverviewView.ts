@@ -37,7 +37,7 @@ import {
 } from '@dotpm/ui'
 import { linkedRefs } from './linkedRefs'
 
-export const PM_PROJECT_OVERVIEW_VIEW_TYPE = 'pm-project-overview'
+export const PM_PROJECT_OVERVIEW_VIEW_TYPE = 'dotxpm-project-overview'
 
 export interface ProjectOverviewState {
   filePath?: string

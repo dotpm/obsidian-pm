@@ -3,7 +3,7 @@ import type PMPlugin from '#main'
 import { formatDateLong, parseChangelog, releaseNotesSince, t } from '@dotpm/core'
 import { EmptyState } from '@dotpm/ui'
 
-export const PM_RELEASE_NOTES_VIEW_TYPE = 'pm-release-notes'
+export const PM_RELEASE_NOTES_VIEW_TYPE = 'dotxpm-release-notes'
 
 export const RELEASES = parseChangelog(__CHANGELOG__)
 

@@ -237,7 +237,9 @@ export function drawMilestoneLabels(canvas: GanttCanvas, statuses: StatusConfig[
 
 export function drawDependencyArrows(canvas: GanttCanvas, rows: GanttRow[]): void {
   const indexMap = new Map<string, number>()
-  rows.forEach((row, i) => indexMap.set(row.task.id, i))
+  rows.forEach((row, i) => {
+    indexMap.set(row.task.id, i)
+  })
 
   const arrowGroup = svgEl('g', { class: 'pm-gantt-arrows' })
 

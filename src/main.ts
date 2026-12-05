@@ -44,6 +44,8 @@ import { ProjectEditView, PM_PROJECT_EDIT_VIEW_TYPE } from './views/ProjectEditV
 import { DashboardView, PM_DASHBOARD_VIEW_TYPE } from './views/DashboardView'
 import { TaskView, PM_TASK_VIEW_TYPE } from './views/TaskView'
 import { RELEASES, ReleaseNotesView, PM_RELEASE_NOTES_VIEW_TYPE } from './views/ReleaseNotesView'
+import { CadenceShellView, PM_SHELL_VIEW_TYPE } from './views/shell/CadenceShellView'
+import { sectionWindow } from './views/shell/sectionWindow'
 import { registerStyleguide } from './views/styleguide/StyleguideView'
 import { PMViewRouter } from './views/PMViewRouter'
 import {
@@ -133,6 +135,8 @@ export default class PMPlugin extends Plugin {
     this.registerView(PM_DASHBOARD_VIEW_TYPE, (leaf) => new DashboardView(leaf, this))
     this.registerView(PM_TASK_VIEW_TYPE, (leaf) => new TaskView(leaf, this))
     this.registerView(PM_RELEASE_NOTES_VIEW_TYPE, (leaf) => new ReleaseNotesView(leaf, this))
+    this.registerEditorExtension(sectionWindow)
+    this.registerView(PM_SHELL_VIEW_TYPE, (leaf) => new CadenceShellView(leaf, this))
     this.registerNoteSwap()
     if (__STYLEGUIDE__) registerStyleguide(this)
 
@@ -147,6 +151,18 @@ export default class PMPlugin extends Plugin {
 
     this.addRibbonIcon('chart-gantt', t('ribbon.openProjects'), async () => {
       await this.router.openDashboard()
+    })
+
+    this.addRibbonIcon('layout-dashboard', t('ribbon.openWorkspace'), async () => {
+      await this.openWorkspace()
+    })
+
+    this.addCommand({
+      id: 'open-workspace',
+      name: t('commands.openWorkspace'),
+      callback: () => {
+        void this.openWorkspace()
+      }
     })
 
     this.addCommand({
@@ -365,6 +381,19 @@ export default class PMPlugin extends Plugin {
   }
 
   /** Records the running version, and after an update opens the notes for every release since the last run. */
+  /** Focuses the workspace tab if one is open, otherwise opens it. */
+  async openWorkspace(): Promise<void> {
+    const { workspace } = this.app
+    const existing = workspace.getLeavesOfType(PM_SHELL_VIEW_TYPE)[0]
+    if (existing) {
+      await workspace.revealLeaf(existing)
+      return
+    }
+    const leaf = workspace.getLeaf('tab')
+    await leaf.setViewState({ type: PM_SHELL_VIEW_TYPE, state: { page: 'home' } })
+    await workspace.revealLeaf(leaf)
+  }
+
   private async openReleaseNotesAfterUpdate(): Promise<void> {
     const previous = this.settings.lastSeenVersion
     const current = this.manifest.version
@@ -690,6 +719,9 @@ export default class PMPlugin extends Plugin {
       }
       for (const leaf of this.app.workspace.getLeavesOfType(PM_DASHBOARD_VIEW_TYPE)) {
         if (leaf.view instanceof DashboardView) leaf.view.render()
+      }
+      for (const leaf of this.app.workspace.getLeavesOfType(PM_SHELL_VIEW_TYPE)) {
+        if (leaf.view instanceof CadenceShellView) leaf.view.redraw()
       }
     }, 0)
   }

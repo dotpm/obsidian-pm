@@ -59,7 +59,7 @@ export async function migrateBoardCardConfig(plugin: PMPlugin): Promise<void> {
     const file = plugin.app.vault.getAbstractFileByPath(path)
     if (!(file instanceof TFile)) continue
     const key = `project:${path}`
-    const entry = (plugin.settings.projectFilters[key] ??= {
+    plugin.settings.projectFilters[key] ??= {
       filter: makeDefaultFilter(),
       activeSavedViewId: null,
       sort: makeDefaultSort(),
@@ -67,7 +67,8 @@ export async function migrateBoardCardConfig(plugin: PMPlugin): Promise<void> {
       fields: structuredClone(plugin.settings.defaultFields),
       ganttGranularity: plugin.settings.ganttGranularity,
       nonWorkingDays: {}
-    })
+    }
+    const entry = plugin.settings.projectFilters[key]
     // A key the note leaves out inherited the global setting, which loadSettings has already moved here.
     const had = entry.fields.kanban?.visible ?? []
     const own = (key: string, field: string): boolean =>

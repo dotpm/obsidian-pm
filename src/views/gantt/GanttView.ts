@@ -136,7 +136,9 @@ export class GanttView implements SubView {
   }
 
   render(): void {
-    this.cleanupFns.forEach((fn) => fn())
+    this.cleanupFns.forEach((fn) => {
+      fn()
+    })
     this.cleanupFns = []
     cancelLink(this.link)
     this.container.empty()

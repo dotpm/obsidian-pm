@@ -1,0 +1,509 @@
+/* The workspace shell: one tab with a left rail and a content pane. Quiet cards and the
+   interface font, with the theme's own accent as the only colour. Everything reads
+   Obsidian's theme variables, so it follows light, dark and whatever theme is on. */
+.pmc-root {
+  --pmc-radius: var(--radius-l, 12px);
+  --pmc-accent: var(--interactive-accent);
+  --pmc-accent-soft: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  --pmc-rule: var(--background-modifier-border);
+  height: 100%;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  overflow: hidden;
+}
+.pmc-body {
+  display: flex;
+  height: 100%;
+}
+
+/* ── Rail ── */
+.pmc-nav {
+  flex: 0 0 220px;
+  overflow-y: auto;
+  padding: 14px 10px;
+  background: var(--background-secondary);
+  border-right: 1px solid var(--pmc-rule);
+}
+.pmc-nav-group {
+  margin-bottom: 14px;
+}
+.pmc-nav-head {
+  padding: 4px 10px 6px;
+  font-family: var(--font-interface);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-faint);
+}
+.pmc-nav-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pmc-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.pmc-nav-item:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.pmc-nav-item.is-active {
+  background: var(--pmc-accent-soft);
+  color: var(--text-normal);
+  font-weight: 600;
+}
+.pmc-nav-icon {
+  display: inline-flex;
+  color: var(--text-faint);
+}
+.pmc-nav-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.pmc-nav-item.is-active .pmc-nav-icon {
+  color: var(--pmc-accent);
+}
+.pmc-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Content pane ── */
+.pmc-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.pmc-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 24px 32px 18px;
+  border-bottom: 1px solid var(--pmc-rule);
+  flex-shrink: 0;
+}
+.pmc-eyebrow {
+  text-transform: uppercase;
+  font-family: var(--font-interface);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--text-faint);
+}
+.pmc-title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-top: 4px;
+}
+.pmc-subtitle {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.pmc-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pmc-page-body {
+  padding: 24px 32px 40px;
+  flex: 1;
+  min-height: 0;
+}
+.pmc-content > .pm-root.pmc-page-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Buttons ── */
+.pmc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--pmc-rule);
+  border-radius: 7px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 13px;
+  box-shadow: var(--input-shadow);
+  cursor: pointer;
+}
+.pmc-btn:hover {
+  background: var(--background-modifier-hover);
+}
+.pmc-btn-primary {
+  background: var(--pmc-accent);
+  border-color: var(--pmc-accent);
+  color: var(--text-on-accent);
+}
+.pmc-btn-primary:hover {
+  background: var(--interactive-accent-hover);
+}
+
+/* Segmented view switcher */
+.pmc-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--pmc-rule);
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+.pmc-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  box-shadow: none;
+  cursor: pointer;
+}
+.pmc-seg-item:hover {
+  color: var(--text-normal);
+}
+.pmc-seg-item.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.pmc-seg-icon {
+  display: inline-flex;
+}
+.pmc-seg-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Cards & grids ── */
+.pmc-home {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+.pmc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .pmc-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pmc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.pmc-card {
+  border: 1px solid var(--pmc-rule);
+  border-radius: var(--pmc-radius);
+  background: var(--background-primary-alt);
+  box-shadow: 0 10px 34px -26px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.pmc-tone-red {
+  --pmc-tone: var(--color-red);
+}
+.pmc-tone-amber {
+  --pmc-tone: var(--color-orange);
+}
+.pmc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--pmc-rule);
+}
+.pmc-card-label {
+  font-size: 14px;
+  font-weight: 600;
+  /* Plain cards have no tone. Only a problem or a warning takes a colour. */
+  color: var(--pmc-tone, var(--text-normal));
+}
+.pmc-card-link {
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: none;
+}
+.pmc-card-link:hover {
+  color: var(--text-normal);
+}
+.pmc-card-body {
+  padding: 8px;
+}
+
+/* ── Rows (tasks) ── */
+.pmc-row {
+  display: flex;
+  gap: 16px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pmc-row:hover {
+  background: var(--background-modifier-hover);
+}
+.pmc-row-time {
+  flex: 0 0 56px;
+  font-family: var(--font-interface);
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+.pmc-row-time.is-late,
+.pmc-late {
+  color: var(--color-red);
+}
+.pmc-row-title {
+  font-size: 14px;
+}
+.pmc-row-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* ── Project cards ── */
+.pmc-project-card {
+  padding: 12px 14px;
+  margin: 6px 0;
+  border: 1px solid var(--pmc-rule);
+  border-radius: var(--pmc-radius);
+  background: var(--background-primary);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.pmc-grid .pmc-project-card {
+  margin: 0;
+}
+.pmc-project-card:hover {
+  border-color: var(--pmc-accent);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+}
+.pmc-project-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pmc-project-title {
+  font-weight: 600;
+}
+.pmc-project-pct {
+  font-family: var(--font-interface);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.pmc-project-pct.is-done {
+  color: var(--text-normal);
+}
+.pmc-progress {
+  height: 6px;
+  margin: 10px 0 8px;
+  border-radius: 3px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+}
+.pmc-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--pmc-accent);
+  transition: width 200ms ease;
+}
+.pmc-progress-fill.is-done {
+  background: var(--text-muted);
+}
+.pmc-progress-fill.is-late {
+  background: var(--color-red);
+}
+.pmc-project-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-family: var(--font-interface);
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.pmc-empty {
+  padding: 20px 12px;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+/* ── Phones: the rail becomes a strip above the page ── */
+@media (max-width: 700px) {
+  .pmc-body {
+    flex-direction: column;
+  }
+  .pmc-nav {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--pmc-rule);
+  }
+  .pmc-nav-group {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .pmc-nav-head {
+    display: none;
+  }
+  .pmc-nav-items {
+    flex-direction: row;
+  }
+  .pmc-nav-item {
+    white-space: nowrap;
+  }
+  .pmc-page-header,
+  .pmc-page-body {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* ── Notes ── */
+.pmc-date-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pmc-date {
+  padding: 5px 8px;
+  border: 1px solid var(--pmc-rule);
+  border-radius: 7px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 13px;
+  font-family: var(--font-interface);
+}
+.pmc-btn-icon {
+  padding: 5px 10px;
+  font-size: 15px;
+  line-height: 1;
+}
+.pmc-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.pmc-notes-banner:empty {
+  display: none;
+}
+.pmc-notes .pmc-card-body {
+  padding: 14px 16px;
+}
+.pmc-notes .pmc-card-body .pmc-row {
+  margin: 0 -8px;
+}
+.pmc-note-path {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+.pmc-note-from {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.pmc-note-hint {
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.pmc-report {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 12px 0;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pmc-report-line.is-item {
+  padding-left: 16px;
+  color: var(--text-faint);
+}
+.pmc-note-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.pmc-notes .pmc-card-body:has(.pmc-note-editor-host) {
+  padding: 0;
+}
+.pmc-note-editor-host {
+  position: relative;
+  height: max(480px, calc(100vh - 260px));
+  overflow: hidden;
+  border-radius: 0 0 var(--pmc-radius) var(--pmc-radius);
+}
+.pmc-note-editor-host > .workspace-leaf-content {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* These selectors are Obsidian's own markup and may change between versions. They hide the
+   chrome of a full note tab: its header, the file name title and the properties. */
+.pmc-note-editor-host .view-header,
+.pmc-note-editor-host .inline-title,
+.pmc-note-editor-host .metadata-container {
+  display: none;
+}
+.pmc-note-editor-host .cm-sizer {
+  padding-top: 16px;
+}
+.pmc-note-editor-host .markdown-source-view.mod-cm6 .cm-content {
+  padding-top: 0;
+}
+.pmc-note-editor-host .view-content {
+  height: 100%;
+  background: transparent;
+}
+.pmc-notes .pmc-btn-primary {
+  margin-top: 12px;
+}

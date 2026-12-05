@@ -5,7 +5,7 @@ import { type Task, flattenTasks, t } from '@dotpm/core'
 import { EmptyState } from '@dotpm/ui'
 import { TaskEditor } from '#modals/TaskEditor'
 
-export const PM_TASK_VIEW_TYPE = 'pm-task'
+export const PM_TASK_VIEW_TYPE = 'dotxpm-task'
 
 /** `filePath` addresses an existing task note; a new task has only its project and parent. */
 export interface TaskViewState {

@@ -77,13 +77,13 @@ function withInUseExtras<T extends { id: string }>(
   own: T[],
   global: T[],
   project: Project,
-  valueOf: (task: Task) => string,
+  idOf: (task: Task) => string,
   makeFallback: (id: string) => T
 ): T[] {
   const known = new Set(own.map((entry) => entry.id))
   let extras: T[] | null = null
   for (const { task } of flattenTasks(project.tasks)) {
-    const id = valueOf(task)
+    const id = idOf(task)
     if (known.has(id)) continue
     known.add(id)
     extras ??= []

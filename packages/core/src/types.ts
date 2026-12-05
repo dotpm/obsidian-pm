@@ -345,6 +345,10 @@ export function priorityIconSetLabels(): Record<PriorityIconSet, string> {
 export interface PMSettings {
   /** Where new projects are created. Projects are discovered vault-wide, wherever they live. */
   projectsFolder: string
+  /** Where daily notes live, as `<folder>/YYYY/MMM/YYYY-MM-DD.md`. */
+  dailyNotesFolder: string
+  /** The note a new daily note starts from. */
+  dailyNoteTemplate: string
   peopleFolder: string
   /** Folders discovery skips, for templates and archives holding pm-project notes. */
   excludedFolders: string[]
@@ -452,6 +456,8 @@ export const LOCAL_API_PORT_SPAN = 100
 
 export const DEFAULT_SETTINGS: PMSettings = {
   projectsFolder: 'Projects',
+  dailyNotesFolder: 'Daily Notes',
+  dailyNoteTemplate: 'Templates/Daily template.md',
   peopleFolder: 'People',
   excludedFolders: [],
   defaultView: 'table',

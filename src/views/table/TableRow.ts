@@ -239,7 +239,9 @@ export function updateSelectAllCheckbox(state: TableState): void {
 
 export function updateSelectedRow(state: TableState): void {
   if (!state.tableBody) return
-  state.tableBody.querySelectorAll('.pm-table-row--selected').forEach((r) => r.removeClass('pm-table-row--selected'))
+  state.tableBody.querySelectorAll('.pm-table-row--selected').forEach((r) => {
+    r.removeClass('pm-table-row--selected')
+  })
   if (!state.selectedTaskId) return
 
   let row = state.tableBody.querySelector(`tr[data-task-id="${state.selectedTaskId}"]`)
