@@ -68,6 +68,36 @@ export class PMSettingTab extends PluginSettingTab {
             aliases: ['daily template'],
             control: { type: 'text', key: 'dailyNoteTemplate', placeholder: 'Templates/Daily template.md' }
           },
+          {
+            name: t('settings.contactsFolder.name'),
+            desc: t('settings.contactsFolder.desc'),
+            aliases: ['contacts', 'crm', 'prm', 'network'],
+            control: { type: 'folder', key: 'contactsFolder', defaultValue: 'Network base/Contacts' }
+          },
+          {
+            name: t('settings.clientsFolder.name'),
+            desc: t('settings.clientsFolder.desc'),
+            aliases: ['clients', 'schools', 'crm'],
+            control: { type: 'folder', key: 'clientsFolder', defaultValue: 'Sales' }
+          },
+          {
+            name: t('settings.clientTemplate.name'),
+            desc: t('settings.clientTemplate.desc'),
+            aliases: ['client template', 'pipeline'],
+            control: { type: 'text', key: 'clientTemplate', placeholder: 'Templates/Client pipeline.md' }
+          },
+          {
+            name: t('settings.meetingsProject.name'),
+            desc: t('settings.meetingsProject.desc'),
+            aliases: ['meetings', 'events'],
+            control: { type: 'text', key: 'meetingsProject', placeholder: 'Meeting & Events/Meeting & Events.md' }
+          },
+          {
+            name: t('settings.followUpProject.name'),
+            desc: t('settings.followUpProject.desc'),
+            aliases: ['follow-up', 'opvolging'],
+            control: { type: 'text', key: 'followUpProject', placeholder: 'Sales/Sales.md' }
+          },
           this.excludedFoldersPage(),
           {
             name: t('settings.projectSurface.name'),

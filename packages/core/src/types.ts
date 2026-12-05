@@ -350,6 +350,16 @@ export interface PMSettings {
   /** The note a new daily note starts from. */
   dailyNoteTemplate: string
   peopleFolder: string
+  /** Where new contact notes go. Contacts are found vault-wide by `pm-contact: true`. */
+  contactsFolder: string
+  /** Where new client notes go. Clients are found vault-wide by `pm-client: true`. */
+  clientsFolder: string
+  /** The project new meetings go in, as a note path. */
+  meetingsProject: string
+  /** The note a new client's project starts from: its body becomes the project's description. */
+  clientTemplate: string
+  /** The project follow-ups go in for contacts whose client has no project of its own. Empty: the clients folder's project. */
+  followUpProject: string
   /** Folders discovery skips, for templates and archives holding pm-project notes. */
   excludedFolders: string[]
   defaultView: ViewMode
@@ -459,6 +469,11 @@ export const DEFAULT_SETTINGS: PMSettings = {
   dailyNotesFolder: 'Daily Notes',
   dailyNoteTemplate: 'Templates/Daily template.md',
   peopleFolder: 'People',
+  contactsFolder: 'Network base/Contacts',
+  clientsFolder: 'Sales',
+  meetingsProject: 'Meeting & Events/Meeting & Events.md',
+  clientTemplate: 'Templates/Client pipeline.md',
+  followUpProject: '',
   excludedFolders: [],
   defaultView: 'table',
   ganttGranularity: 'week',

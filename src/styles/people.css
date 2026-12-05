@@ -1,0 +1,329 @@
+/* The People pages: clients and contacts. Same quiet cards as the rest of the shell; the
+   accent marks where a client is in the pipeline, and only gaps and cold contacts take orange. */
+
+/* ── Header bits ── */
+/* The small uppercase heads: table columns, role groups, field groups. */
+.pmc-label-head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.pmc-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.pmc-filter-chips .pm-chip {
+  cursor: pointer;
+}
+.pmc-filter-chips .pm-chip.is-active {
+  --pm-chip-color: var(--pmc-accent);
+}
+.pmc-people {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.pmc-reach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.pmc-btn-icon-glyph {
+  display: inline-flex;
+  --icon-size: 14px;
+}
+.pmc-btn-small {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.pmc-btn-small.is-active {
+  border-color: var(--pmc-accent);
+  background: var(--pmc-accent-soft);
+}
+
+/* ── Client table ── */
+.pmc-ptable-wrap {
+  overflow-x: auto;
+}
+.pmc-ptable {
+  display: grid;
+  min-width: 760px;
+}
+.pmc-ptable-clients .pmc-ptable-row {
+  grid-template-columns: minmax(180px, 2.2fr) minmax(150px, 1.6fr) minmax(120px, 1.4fr) 60px 70px 70px 90px;
+}
+.pmc-ptable-row {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pmc-ptable-row:not(.pmc-ptable-head):hover {
+  background: var(--background-modifier-hover);
+}
+.pmc-ptable-head {
+  cursor: default;
+}
+.pmc-ptable-cell {
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pmc-ptable-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.pmc-ptable-sub {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.pmc-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.pmc-gap {
+  color: var(--color-orange);
+  font-size: 12px;
+}
+
+/* ── Phase meter: seven steps, filled up to where the client is ── */
+.pmc-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pmc-phase-steps {
+  display: flex;
+  gap: 3px;
+}
+.pmc-phase-step {
+  flex: 1;
+  max-width: 18px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--background-modifier-border);
+}
+.pmc-phase-step.is-on {
+  background: var(--pmc-accent);
+}
+.pmc-phase-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pmc-phase-label.is-out {
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+/* ── Since / owners ── */
+.pmc-since {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.pmc-since.is-cold {
+  color: var(--color-orange);
+}
+.pmc-since.is-none {
+  color: var(--text-faint);
+}
+.pmc-owners {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* ── Contact rows ── */
+.pmc-person {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) 56px 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pmc-person:hover {
+  background: var(--background-modifier-hover);
+}
+.pmc-person-compact {
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+}
+.pmc-person-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.pmc-person-sub {
+  font-size: 12px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmc-person-org {
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: pointer;
+}
+.pmc-person-org:hover {
+  color: var(--pmc-accent);
+  text-decoration: underline;
+}
+.pmc-person-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pmc-person-next {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.pmc-person-due {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.pmc-person-due.is-late {
+  color: var(--color-red);
+}
+.pmc-person-action {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmc-person-since {
+  text-align: right;
+}
+@media (max-width: 760px) {
+  .pmc-person {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .pmc-person-tags,
+  .pmc-person-next,
+  .pmc-person-owner {
+    display: none;
+  }
+}
+
+/* ── Detail pages ── */
+.pmc-detail .pmc-card-body.pmc-note-editor-host {
+  padding: 0;
+  height: max(420px, calc(100vh - 420px));
+}
+.pmc-card-body > .pmc-label-head {
+  margin: 10px 10px 2px;
+}
+.pmc-gap-row {
+  margin: 4px 10px 6px;
+  font-size: 13px;
+  color: var(--color-orange);
+}
+
+/* The pipeline as steps to click. */
+.pmc-stepper {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+}
+.pmc-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: auto;
+  padding: 8px;
+  border: 1px solid var(--pmc-rule);
+  border-radius: 8px;
+  background: var(--background-primary);
+  box-shadow: none;
+  text-align: left;
+  cursor: pointer;
+}
+.pmc-step:hover {
+  border-color: var(--pmc-accent);
+}
+.pmc-step.is-done {
+  background: var(--pmc-accent-soft);
+}
+.pmc-step.is-current {
+  border-color: var(--pmc-accent);
+  background: var(--pmc-accent);
+  color: var(--text-on-accent);
+}
+.pmc-step-num {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.7;
+}
+.pmc-step-label {
+  font-size: 11.5px;
+  line-height: 1.25;
+  white-space: normal;
+}
+.pmc-step-out {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 6px 8px;
+}
+@media (max-width: 900px) {
+  .pmc-stepper {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Property rows. */
+.pmc-field-group + .pmc-field-group {
+  margin-top: 6px;
+  border-top: 1px solid var(--pmc-rule);
+}
+.pmc-field-group > .pmc-label-head {
+  padding: 10px 8px 4px;
+}
+.pmc-field-group > .pm-prop-row {
+  padding-inline: 8px;
+}
+.pmc-field-action {
+  display: inline-flex;
+  --icon-size: 14px;
+  color: var(--text-faint);
+}
+
+/* ── Activity and coming up ── */
+.pmc-row-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding-top: 2px;
+  color: var(--text-faint);
+  --icon-size: 14px;
+}
+.pmc-detail .pmc-row-time {
+  flex-basis: 64px;
+}
+.pmc-reach:not(:empty) {
+  margin-top: 8px;
+}
+.pmc-reach-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.pmc-reach-link:hover {
+  color: var(--pmc-accent);
+}
+.pmc-modal-textarea textarea {
+  width: 100%;
+  min-height: 80px;
+}

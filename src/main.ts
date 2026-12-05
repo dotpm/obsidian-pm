@@ -64,6 +64,7 @@ import { IdRepair } from './components/IdRepair'
 import { migrateBoardCardConfig, migrateProjects, migrateProjectLayout, migrateTaskRefs } from './migration'
 import { LocalApi } from './api/LocalApi'
 import { exportViewAsHtml } from './export/exportView'
+import { PeopleIndex } from './people/PeopleIndex'
 import { generateToken, LocalApiServer } from './api/LocalApiServer'
 
 export default class PMPlugin extends Plugin {
@@ -74,6 +75,8 @@ export default class PMPlugin extends Plugin {
   autoArchiver!: AutoArchiver
   idRepair!: IdRepair
   router!: PMViewRouter
+  /** Clients and contacts, for the People pages. */
+  people!: PeopleIndex
   localApi!: LocalApiServer
   /** Leaves sent to the markdown editor for a note, which the swap leaves alone while they show it. */
   private markdownEscapes = new WeakMap<WorkspaceLeaf, string>()
@@ -119,6 +122,8 @@ export default class PMPlugin extends Plugin {
     this.autoArchiver = new AutoArchiver(this)
     this.idRepair = new IdRepair(this)
     this.router = new PMViewRouter(this)
+    this.people = new PeopleIndex(this.app, this.index, () => this.settings)
+    this.people.register(this)
     const api = new LocalApi(this)
     this.register(api.attach())
     this.localApi = new LocalApiServer(

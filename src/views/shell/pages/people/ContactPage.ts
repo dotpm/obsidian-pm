@@ -1,0 +1,77 @@
+import { setIcon } from 'obsidian'
+import { asText, CONTACT_FIELD_GROUPS, t } from '@dotpm/core'
+import { reachHref, renderFieldGroups } from '../../../../people/fieldControls'
+import { FollowUpModal, LogContactModal, MeetingModal, type PersonTarget } from '../../../../people/PeopleModals'
+import { card } from '../shared'
+import { renderActivity, renderUpcoming } from './activityCards'
+import { detailLayout, drawAndFollow, type PeopleContext, roleAndOrg } from './common'
+
+/**
+ * One contact: how to reach them, where they work, what is planned with them and what
+ * already happened, their details and their note.
+ */
+export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path: string, onBack: () => void): void {
+  const { plugin, actions } = ctx
+  const initial = plugin.people.contact(path)
+  const page = detailLayout(parent, ctx, path, t('people.contact'), initial?.name, onBack)
+  if (!page) return
+  const { bar, title, text, subtitle, body, left, right } = page
+  const reach = text.createDiv('pmc-reach')
+  const upcomingSlot = left.createDiv()
+  const activitySlot = left.createDiv()
+  page.finish()
+  const detailsSlot = right.createDiv()
+
+  const target = (): PersonTarget => {
+    const contact = plugin.people.contact(path)
+    return { path, label: contact?.name ?? '', clientPath: contact?.clientPath ?? null, kind: 'contact' }
+  }
+  bar.createEl('button', { cls: 'pmc-btn', text: `+ ${t('people.task.button')}` }).addEventListener('click', () => {
+    new FollowUpModal(plugin.app, plugin, target()).open()
+  })
+  bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', () => {
+    const me = target()
+    const clientPath = me.clientPath
+    // Everyone at their school is offered, with this person already ticked.
+    const people: PersonTarget[] = clientPath
+      ? plugin.people.contactsOf(clientPath).map((c) => ({ path: c.path, label: c.name, clientPath, kind: 'contact' }))
+      : [me]
+    const name = (clientPath && plugin.people.client(clientPath)?.name) || me.label
+    new MeetingModal(plugin.app, plugin, clientPath, people, [path], name).open()
+  })
+  bar
+    .createEl('button', { cls: 'pmc-btn pmc-btn-primary', text: t('people.log.button') })
+    .addEventListener('click', () => {
+      new LogContactModal(plugin.app, plugin, [target()]).open()
+    })
+
+  drawAndFollow(ctx, body, () => {
+    const contact = plugin.people.contact(path)
+    if (!contact) return
+    title.setText(contact.name)
+    subtitle.empty()
+    roleAndOrg(subtitle, contact, actions)
+
+    reach.empty()
+    for (const field of CONTACT_FIELD_GROUPS[0].fields) {
+      const value = asText(contact.fm[field.key])
+      const link = reachHref(field.kind, value)
+      if (!link) continue
+      const a = reach.createEl('a', { cls: 'pmc-reach-link', href: link.href, attr: { 'aria-label': value } })
+      setIcon(a.createSpan('pmc-btn-icon-glyph'), field.key === 'linkedin' ? 'linkedin' : link.icon)
+      a.createSpan({ text: field.key === 'linkedin' ? 'LinkedIn' : value })
+    }
+
+    const tasks = plugin.people.tasksOfContact(path)
+    for (const slot of [upcomingSlot, activitySlot, detailsSlot]) slot.empty()
+    renderUpcoming(upcomingSlot, plugin, actions, tasks)
+    renderActivity(
+      activitySlot,
+      plugin,
+      actions,
+      { logs: [{ path }], tasks, mentions: plugin.people.mentionsOf(path) },
+      ctx.alive
+    )
+    renderFieldGroups(card(detailsSlot, t('people.details')), plugin, path, contact.fm, CONTACT_FIELD_GROUPS)
+  })
+}

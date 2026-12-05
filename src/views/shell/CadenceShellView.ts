@@ -11,17 +11,33 @@ import { renderHomePage } from './pages/HomePage'
 import { renderNotesPage } from './pages/NotesPage'
 import { renderProjectsPage } from './pages/ProjectsPage'
 import { backButton, pageHeader, type PageActions } from './pages/shared'
+import { renderClientsPage } from './pages/people/ClientsPage'
+import { renderContactsPage } from './pages/people/ContactsPage'
+import { renderClientPage } from './pages/people/ClientPage'
+import { renderContactPage } from './pages/people/ContactPage'
+import type { PeopleActions } from './pages/people/common'
 import type { ProjectListPanel } from '../ProjectListPanel'
 
 export const PM_SHELL_VIEW_TYPE = 'dotxpm-shell'
 
-export type ShellPage = 'home' | 'notes' | 'projects' | 'work' | 'overview'
+export type ShellPage =
+  | 'home'
+  | 'notes'
+  | 'projects'
+  | 'work'
+  | 'overview'
+  | 'clients'
+  | 'contacts'
+  | 'client'
+  | 'contact'
 
 export interface ShellState extends Record<string, unknown> {
   page?: ShellPage
   scope?: ScopeSpec
   /** The day the Notes page shows, as `YYYY-MM-DD`. Today when absent. */
   date?: string
+  /** The note a client or contact page shows. */
+  target?: string
 }
 
 interface NavItem {
@@ -30,6 +46,8 @@ interface NavItem {
   icon: string
   /** The page and scope this item opens. */
   go: { page: ShellPage; scope?: ScopeSpec; mode?: ViewMode }
+  /** A detail page that keeps this item lit, such as a client under Clients. */
+  also?: ShellPage
 }
 
 const MAX_BACK = 30
@@ -44,8 +62,9 @@ export class CadenceShellView extends ItemView {
   private page: ShellPage = 'home'
   private spec: ScopeSpec | null = null
   private noteDate: string | null = null
+  private target: string | null = null
   /** Where Back goes: the places this tab showed before, newest last. Not saved with the tab. */
-  private backStack: { page: ShellPage; spec: ScopeSpec | null }[] = []
+  private backStack: { page: ShellPage; spec: ScopeSpec | null; target: string | null }[] = []
   /** Owns what the current page registered, and is unloaded with it. */
   private pageComponent: Component | null = null
   /** The task views over a scope: dotpm's own project view, hosted here in place of a tab. */
@@ -85,7 +104,8 @@ export class CadenceShellView extends ItemView {
     return {
       page: this.page,
       scope: this.spec ?? undefined,
-      date: this.noteDate ?? undefined
+      date: this.noteDate ?? undefined,
+      target: this.target ?? undefined
     }
   }
 
@@ -93,6 +113,7 @@ export class CadenceShellView extends ItemView {
     this.page = state.page ?? 'home'
     this.spec = state.scope ?? null
     this.noteDate = state.date ?? null
+    this.target = state.target ?? null
     await super.setState(state, result)
     await this.renderPage()
   }
@@ -157,9 +178,10 @@ export class CadenceShellView extends ItemView {
     void this.renderPage()
   }
 
-  private async show(page: ShellPage, spec: ScopeSpec | null): Promise<void> {
+  private async show(page: ShellPage, spec: ScopeSpec | null, target: string | null = null): Promise<void> {
     this.page = page
     this.spec = spec
+    this.target = target
     this.noteDate = null
     await this.leaf.setViewState({ type: PM_SHELL_VIEW_TYPE, state: this.getState() })
   }
@@ -168,24 +190,29 @@ export class CadenceShellView extends ItemView {
    * Moves within this tab. `mode` is the view a task page opens in, which the page then
    * remembers for that scope. Switching the view of the same scope is not a move Back undoes.
    */
-  async go(page: ShellPage, scope?: ScopeSpec, mode?: ViewMode): Promise<void> {
-    const spec = scope ?? null
-    const key = (p: ShellPage, s: ScopeSpec | null): string => `${p}:${s ? scopeKey(s) : ''}`
-    if (key(page, spec) !== key(this.page, this.spec)) {
-      this.backStack.push({ page: this.page, spec: this.spec })
+  async go(page: ShellPage, where: { scope?: ScopeSpec; mode?: ViewMode; target?: string } = {}): Promise<void> {
+    const { mode } = where
+    const spec = where.scope ?? null
+    const to = where.target ?? null
+    const key = (p: ShellPage, s: ScopeSpec | null, path: string | null): string =>
+      `${p}:${s ? scopeKey(s) : ''}:${path ?? ''}`
+    if (key(page, spec, to) !== key(this.page, this.spec, this.target)) {
+      this.backStack.push({ page: this.page, spec: this.spec, target: this.target })
       if (this.backStack.length > MAX_BACK) this.backStack.shift()
     }
     if (page === 'work' && spec && mode) this.app.saveLocalStorage(this.modeKey(spec), mode)
-    await this.show(page, spec)
+    await this.show(page, spec, to)
   }
 
   /** Opens a scope's task page here, or in a new Obsidian tab. */
   private openWork(spec: ScopeSpec, inTab = false): Promise<void> {
-    return inTab ? this.plugin.router.openScope(spec) : this.go('work', spec)
+    return inTab ? this.plugin.router.openScope(spec) : this.go('work', { scope: spec })
   }
 
   private openOverviewHere(path: string, inTab = false): Promise<void> {
-    return inTab ? this.plugin.router.openProjectOverview(path) : this.go('overview', { kind: 'project', path })
+    return inTab
+      ? this.plugin.router.openProjectOverview(path)
+      : this.go('overview', { scope: { kind: 'project', path } })
   }
 
   private pageActions(): PageActions {
@@ -214,7 +241,21 @@ export class CadenceShellView extends ItemView {
       await this.go('projects')
       return
     }
-    await this.show(previous.page, previous.spec)
+    await this.show(previous.page, previous.spec, previous.target)
+  }
+
+  /** What the client and contact pages ask of this shell. A middle click opens the note in a tab. */
+  private peopleActions(): PeopleActions {
+    const run = (task: () => Promise<void>): void => safeAsync(task)()
+    const open = (page: 'client' | 'contact', path: string, inTab?: boolean): void =>
+      run(() => (inTab ? this.plugin.openAsMarkdown(path) : this.go(page, { target: path })))
+    return {
+      openClient: (path, inTab) => open('client', path, inTab),
+      openContact: (path, inTab) => open('contact', path, inTab),
+      openTasks: (path, inTab) => run(() => this.openWork({ kind: 'subtree', path }, inTab)),
+      openNote: (path) => run(() => this.plugin.openAsMarkdown(path)),
+      openTask: (path) => run(() => this.plugin.router.openTask({ filePath: path }))
+    }
   }
 
   private navItems(): { label: string | null; items: NavItem[] }[] {
@@ -252,6 +293,13 @@ export class CadenceShellView extends ItemView {
         ]
       },
       {
+        label: t('shell.people'),
+        items: [
+          { id: 'clients', label: t('shell.clients'), icon: 'school', go: { page: 'clients' }, also: 'client' },
+          { id: 'contacts', label: t('shell.contacts'), icon: 'contact', go: { page: 'contacts' }, also: 'contact' }
+        ]
+      },
+      {
         label: t('shell.projects'),
         items: roots.map((ref) => ({
           id: `project:${ref.path}`,
@@ -265,6 +313,7 @@ export class CadenceShellView extends ItemView {
   }
 
   private isActive(item: NavItem): boolean {
+    if (item.also === this.page) return true
     if (item.go.page !== this.page) return false
     if (this.page !== 'work') return true
     if (!this.spec || !item.go.scope) return false
@@ -294,7 +343,7 @@ export class CadenceShellView extends ItemView {
         bindOpen(
           row,
           safeAsync(async (inTab: boolean) => {
-            if (!inTab) await this.go(page, scope, mode)
+            if (!inTab) await this.go(page, { scope, mode })
             // Only a project or the task views have a tab of their own to open.
             else if (page === 'work' && scope) await this.openWork(scope, true)
           })
@@ -339,7 +388,31 @@ export class CadenceShellView extends ItemView {
       case 'overview':
         await this.renderOverview()
         break
+      case 'clients':
+      case 'contacts':
+      case 'client':
+      case 'contact':
+        this.renderPeople(this.page, token)
+        break
     }
+  }
+
+  /** A People page, which follows the people index itself for as long as its component lives. */
+  private renderPeople(page: 'clients' | 'contacts' | 'client' | 'contact', token: number): void {
+    const component = new Component()
+    this.addChild(component)
+    this.pageComponent = component
+    const ctx = {
+      plugin: this.plugin,
+      actions: this.peopleActions(),
+      component,
+      alive: () => token === this.renderToken
+    }
+    const path = this.target ?? ''
+    if (page === 'clients') renderClientsPage(this.paneEl, ctx)
+    else if (page === 'contacts') renderContactsPage(this.paneEl, ctx)
+    else if (page === 'client') renderClientPage(this.paneEl, ctx, path, this.back)
+    else renderContactPage(this.paneEl, ctx, path, this.back)
   }
 
   private back = (): void => safeAsync(() => this.goBack())()

@@ -13,6 +13,8 @@ import {
   stringToColor,
   completionOutcome,
   relativeDue,
+  asList,
+  TASK_LINK_FIELDS,
   t
 } from '@dotpm/core'
 import {
@@ -28,6 +30,7 @@ import {
 } from '@dotpm/ui'
 import { renderCustomFieldInput } from './CustomFieldInputs'
 import { renderPersonPicker } from '#ui/PersonPicker'
+import { renderPropertyControl } from '../people/fieldControls'
 
 export interface TaskFormFieldsContext {
   task: Task
@@ -428,7 +431,28 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
     blocksRow.addClass('pm-prop-row--wide')
   }
 
+  // Who the task is about: the client and contacts it names, and who attends a meeting.
+  // These live in the note's frontmatter only, so they show once the task has a file.
   const hidden: HiddenProperty[] = []
+  const file = task.filePath ? plugin.app.vault.getFileByPath(task.filePath) : null
+  const fm = (file ? plugin.app.metadataCache.getFileCache(file)?.frontmatter : undefined) ?? {}
+  for (const field of file ? TASK_LINK_FIELDS : []) {
+    if (!asList(fm[field.key]).length && !shownExtras.has(field.key)) {
+      hidden.push({ id: field.key, label: t(field.label), icon: field.icon ?? 'link' })
+      continue
+    }
+    const row = renderPropRow(
+      grid,
+      t(field.label),
+      () => {
+        const cell = createDiv('pm-prop-value')
+        if (file) renderPropertyControl(plugin, file.path, fm, field, cell)
+        return cell
+      },
+      field.icon
+    )
+    row.addClass('pm-prop-row--wide')
+  }
   if (!task.recurrence && !shownExtras.has('repeat')) {
     hidden.push({ id: 'repeat', label: t('taskForm.repeat'), icon: 'repeat' })
   }
