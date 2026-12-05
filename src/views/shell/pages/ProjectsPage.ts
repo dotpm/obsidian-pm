@@ -17,7 +17,8 @@ export function renderProjectsPage(parent: HTMLElement, plugin: PMPlugin, action
   const bodyEl = page.createDiv('pm-content pm-project-list-container')
   const panel = new ProjectListPanel(plugin, headerEl, bodyEl, {
     hosted: true,
-    openProject: (path) => actions.open({ kind: 'subtree', path })
+    openProject: (path, inTab) => actions.open({ kind: 'subtree', path }, inTab),
+    openOverview: actions.openOverview
   })
   panel.mount()
   return panel

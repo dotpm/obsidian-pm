@@ -20,6 +20,7 @@ import {
 } from '@dotpm/core'
 import { personKeyer, type ProjectRef } from '#store'
 import {
+  bindOpen,
   safeAsync,
   Avatar,
   Chip,
@@ -55,80 +56,56 @@ interface Rollup {
   latestDue: string
 }
 
-export class ProjectOverviewView extends ItemView {
-  plugin: PMPlugin
-  private state: ProjectOverviewState = {}
-  private project: Project | null = null
+/** Where the overview's links lead. The tab view and the workspace shell each answer differently. */
+export interface OverviewNav {
+  /** A project's overview: breadcrumbs and the parent link. `inTab` is a middle click: a new Obsidian tab. */
+  overview: (path: string, inTab: boolean) => Promise<void>
+  /** A sub-project row. */
+  openChild: (path: string, inTab: boolean) => Promise<void>
+  tasks: (path: string, inTab: boolean) => Promise<void>
+  edit: (path: string) => Promise<void>
+  note: (path: string) => Promise<void>
+}
+
+/** The overview page of one project, drawn into any element. The tab view and the shell both host it. */
+export class ProjectOverviewPanel {
+  project: Project | null = null
   private description = new Component()
-  private container!: HTMLElement
+  private container: HTMLElement
   /** Parent and sub-projects as last drawn, so an unrelated index change doesn't repaint. */
   private treeSignature = ''
+  private unsubscribe: (() => void)[] = []
 
-  constructor(leaf: WorkspaceLeaf, plugin: PMPlugin) {
-    super(leaf)
-    this.plugin = plugin
-    this.navigation = false
-  }
-
-  getViewType(): string {
-    return PM_PROJECT_OVERVIEW_VIEW_TYPE
-  }
-  getDisplayText(): string {
-    return this.project?.title ?? t('common.project')
-  }
-  getIcon(): string {
-    return 'gauge'
-  }
-
-  onPaneMenu(menu: Menu, source: string): void {
-    super.onPaneMenu(menu, source)
-    const project = this.project
-    if (!project) return
-    addTabPageItems(menu, this.plugin, this.leaf, project.filePath, ['tasks', 'edit', 'note'])
-  }
-
-  async setState(state: ProjectOverviewState, result: unknown): Promise<void> {
-    const changed = state.filePath !== this.state.filePath
-    this.state = state
-    if (changed || !this.project) await this.loadProject()
-    await super.setState(state, result as import('obsidian').ViewStateResult)
-  }
-
-  getState(): ProjectOverviewState {
-    return this.state
-  }
-
-  onOpen(): Promise<void> {
-    this.containerEl.addClass('pm-view')
-    this.contentEl.empty()
-    this.contentEl.addClass('pm-root')
-    this.container = this.contentEl.createDiv('pm-overview')
-    this.register(
+  constructor(
+    private plugin: PMPlugin,
+    parent: HTMLElement,
+    private nav: OverviewNav,
+    private onTitleChange?: () => void
+  ) {
+    this.container = parent.createDiv('pm-overview')
+    this.unsubscribe.push(
       this.plugin.store.onProjectChanged((path) => {
         if (path !== this.project?.filePath) return
-        refreshTabTitle(this.leaf)
+        this.onTitleChange?.()
         this.render()
-      })
-    )
-    this.register(this.plugin.index.onNoteColorChange(() => this.render()))
-    this.register(
+      }),
+      this.plugin.index.onNoteColorChange(() => this.render()),
       this.plugin.index.onChange(() => {
         if (this.project && this.treeSignature !== this.signTree(this.project)) this.render()
       })
     )
-    return Promise.resolve()
   }
 
-  onClose(): Promise<void> {
+  destroy(): void {
+    for (const stop of this.unsubscribe) stop()
+    this.unsubscribe = []
     this.description.unload()
-    this.contentEl.empty()
-    return Promise.resolve()
+    this.container.remove()
   }
 
-  private async loadProject(): Promise<void> {
-    const path = this.state.filePath
+  async load(path: string | undefined): Promise<void> {
     this.project = path ? await this.plugin.store.loadProjectByPath(path) : null
-    refreshTabTitle(this.leaf)
+    this.onTitleChange?.()
     if (!this.project) {
       this.renderMissing()
       return
@@ -220,14 +197,15 @@ export class ProjectOverviewView extends ItemView {
     }
     new ButtonComponent(header)
       .setButtonText(t('project.edit'))
-      .onClick(safeAsync(() => this.plugin.router.openProjectEdit(project.filePath, this.leaf)))
+      .onClick(safeAsync(() => this.nav.edit(project.filePath)))
     new ButtonComponent(header)
       .setButtonText(t('project.openAsNote'))
-      .onClick(safeAsync(() => this.plugin.openAsMarkdown(project.filePath, this.leaf)))
-    new ButtonComponent(header)
-      .setButtonText(t('project.openTasks'))
-      .setCta()
-      .onClick(safeAsync(() => this.plugin.router.openScope({ kind: 'project', path: project.filePath }, this.leaf)))
+      .onClick(safeAsync(() => this.nav.note(project.filePath)))
+    const tasks = new ButtonComponent(header).setButtonText(t('project.openTasks')).setCta()
+    bindOpen(
+      tasks.buttonEl,
+      safeAsync((inTab: boolean) => this.nav.tasks(project.filePath, inTab))
+    )
   }
 
   private section(parent: HTMLElement, title: string, note = ''): HTMLElement {
@@ -247,9 +225,9 @@ export class ProjectOverviewView extends ItemView {
     const bar = this.container.createDiv('pm-overview-crumbs')
     for (const crumb of chain) {
       const link = bar.createSpan({ cls: 'pm-overview-crumb', text: crumb.title })
-      link.addEventListener(
-        'click',
-        safeAsync(() => this.plugin.router.openProjectOverview(crumb.path))
+      bindOpen(
+        link,
+        safeAsync((inTab: boolean) => this.nav.overview(crumb.path, inTab))
       )
       bar.createSpan({ cls: 'pm-overview-crumb-sep', text: '/' })
     }
@@ -371,9 +349,9 @@ export class ProjectOverviewView extends ItemView {
         .setColor(child.color)
         .setShowLabel(true)
       row.createSpan({ cls: 'pm-overview-child-count', text: `${done}/${total}` })
-      row.addEventListener(
-        'click',
-        safeAsync(() => this.plugin.router.openProjectLink(child.path))
+      bindOpen(
+        row,
+        safeAsync((inTab: boolean) => this.nav.openChild(child.path, inTab))
       )
     }
   }
@@ -391,7 +369,7 @@ export class ProjectOverviewView extends ItemView {
     }
 
     const people = (value: HTMLElement, values: string[]): void => {
-      for (const person of linkedRefs(this.app, values, project.filePath)) {
+      for (const person of linkedRefs(this.plugin.app, values, project.filePath)) {
         const holder = value.createSpan({ cls: 'pm-overview-member' })
         const avatar = new Avatar(holder).setColor(person.color).setName(person.name).setSize('sm')
         if (person.unresolved) avatar.setUnresolved(true)
@@ -424,13 +402,16 @@ export class ProjectOverviewView extends ItemView {
     prop(t('project.parent'), !parentRef, t('common.noParent'), (value) => {
       if (!parentRef) return
       const link = value.createSpan({ cls: 'pm-overview-crumb', text: parentRef.title })
-      link.addEventListener(
-        'click',
-        safeAsync(() => this.plugin.router.openProjectOverview(parentRef.path))
+      bindOpen(
+        link,
+        safeAsync((inTab: boolean) => this.nav.overview(parentRef.path, inTab))
       )
     })
 
-    const assignees = dedupePeople(tasks.flatMap((task) => task.assignees).filter(Boolean), personKeyer(this.app))
+    const assignees = dedupePeople(
+      tasks.flatMap((task) => task.assignees).filter(Boolean),
+      personKeyer(this.plugin.app)
+    )
     prop(t('taskForm.assignees'), assignees.length === 0, t('overview.nobodyAssigned'), (value) => {
       people(value, assignees)
     })
@@ -446,6 +427,74 @@ export class ProjectOverviewView extends ItemView {
         return value
       })
     }
+  }
+}
+
+/** The overview as an Obsidian tab. */
+export class ProjectOverviewView extends ItemView {
+  plugin: PMPlugin
+  private state: ProjectOverviewState = {}
+  private panel: ProjectOverviewPanel | null = null
+
+  constructor(leaf: WorkspaceLeaf, plugin: PMPlugin) {
+    super(leaf)
+    this.plugin = plugin
+    this.navigation = false
+  }
+
+  getViewType(): string {
+    return PM_PROJECT_OVERVIEW_VIEW_TYPE
+  }
+  getDisplayText(): string {
+    return this.panel?.project?.title ?? t('common.project')
+  }
+  getIcon(): string {
+    return 'gauge'
+  }
+
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source)
+    const project = this.panel?.project
+    if (!project) return
+    addTabPageItems(menu, this.plugin, this.leaf, project.filePath, ['tasks', 'edit', 'note'])
+  }
+
+  async setState(state: ProjectOverviewState, result: unknown): Promise<void> {
+    const changed = state.filePath !== this.state.filePath
+    this.state = state
+    if (changed || !this.panel?.project) await this.panel?.load(state.filePath)
+    await super.setState(state, result as import('obsidian').ViewStateResult)
+  }
+
+  getState(): ProjectOverviewState {
+    return this.state
+  }
+
+  onOpen(): Promise<void> {
+    this.containerEl.addClass('pm-view')
+    this.contentEl.empty()
+    this.contentEl.addClass('pm-root')
+    const { router } = this.plugin
+    this.panel = new ProjectOverviewPanel(
+      this.plugin,
+      this.contentEl,
+      {
+        overview: (path) => router.openProjectOverview(path),
+        openChild: (path) => router.openProjectLink(path),
+        tasks: (path, inTab) => router.openScope({ kind: 'project', path }, inTab ? undefined : this.leaf),
+        edit: (path) => router.openProjectEdit(path, this.leaf),
+        note: (path) => this.plugin.openAsMarkdown(path, this.leaf)
+      },
+      () => refreshTabTitle(this.leaf)
+    )
+    return Promise.resolve()
+  }
+
+  onClose(): Promise<void> {
+    this.panel?.destroy()
+    this.panel = null
+    this.contentEl.empty()
+    return Promise.resolve()
   }
 }
 

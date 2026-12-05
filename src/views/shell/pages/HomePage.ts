@@ -53,6 +53,6 @@ export function renderHomePage(parent: HTMLElement, plugin: PMPlugin, actions: P
   })
   if (items.length === 0) projects.createDiv({ cls: 'pmc-empty', text: t('shell.noProjects') })
   for (const item of items.slice(0, 6)) {
-    projectCard(projects, item, () => actions.open({ kind: 'subtree', path: item.path }))
+    projectCard(projects, item, (inTab) => actions.open({ kind: 'subtree', path: item.path }, inTab))
   }
 }

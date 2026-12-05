@@ -26,7 +26,9 @@ export interface ProjectListContext {
   contentEl: HTMLElement
   /** The columns after the title, in order. */
   fields: ProjectListField[]
-  openProject: (path: string) => Promise<void>
+  /** `inTab` is a middle click: open in a new Obsidian tab. */
+  openProject: (path: string, inTab?: boolean) => Promise<void>
+  openOverview: (path: string, inTab?: boolean) => Promise<void>
   /** Draws the list again after a row changed something about it. */
   redraw: () => void
 }
@@ -125,6 +127,8 @@ function renderRow(ctx: ProjectListContext, tbody: HTMLElement, row: ProjectList
         })
       : undefined,
     onClick: safeAsync(() => ctx.openProject(item.path)),
+    onMiddleClick: safeAsync(() => ctx.openProject(item.path, true)),
+    onOpenOverview: safeAsync((inTab: boolean) => ctx.openOverview(item.path, inTab)),
     onContextMenu: (e) => openProjectContextMenu(ctx, ref, e),
     onActions: (e) => openProjectContextMenu(ctx, ref, e)
   })
@@ -136,7 +140,7 @@ function openProjectContextMenu(ctx: ProjectListContext, ref: ProjectRef, e: Mou
     item
       .setTitle(t('project.openOverview'))
       .setIcon('file-text')
-      .onClick(safeAsync(() => ctx.plugin.router.openProjectOverview(ref.path)))
+      .onClick(safeAsync(() => ctx.openOverview(ref.path)))
   )
   menu.addItem((item) =>
     item

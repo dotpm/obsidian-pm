@@ -13,20 +13,21 @@ dotxpm is my fork of **dotpm**, an Obsidian project-management plugin. It gives 
 ## Architecture of dotpm
 - **pnpm workspace:** `@dotpm/core` (model, YAML, scheduler, i18n), `@dotpm/api` (local HTTP/MCP server), `@dotpm/ui` (DOM components), `@dotpm/viewer` (HTML export).
 - **UI:** plain DOM with no framework. `src/views/` holds the Obsidian views. Table, Gantt and Kanban are `SubView` classes that render into any container element.
-- **Data and state:** `src/store/` has `ProjectStore` (read/write) and `VaultIndex` (frontmatter index). `ProjectScope` plus `ScopeSpec` choose what a view shows: project, subtree, folder, picked or vault.
-- **Data format:** notes carry `pm-project: true` or `pm-task: true` in frontmatter. These are unchanged so existing notes work.
+- **Data and state:** `src/store/` has `ProjectStore` and `VaultIndex`. `ProjectScope` plus `ScopeSpec` choose what a view shows: project, subtree, folder, picked or vault. Notes carry `pm-project: true` or `pm-task: true`, unchanged.
 - **Strings:** i18n is flat dotted keys in `packages/core/src/locales/en.json`. Other locales fall back to English per key, so add new keys to `en.json` only, in sorted order.
 
 ## What's built so far
-- **Rename to dotxpm:** manifest `id` and `name` are `dotxpm`. The build output directory is `.obsidian/plugins/dotxpm`. All view types are renamed `pm-*` → `dotxpm-*` so it can coexist with dotpm.
+- **Rename to dotxpm:** manifest `id` and `name` are `dotxpm`. View types are renamed `pm-*` → `dotxpm-*` so it can coexist with dotpm.
 - **New shell, `src/views/shell/`:**
-  - `CadenceShellView.ts` is a single-tab `ItemView` with a left rail (Home, Projects, All tasks, Timeline, Board, plus one entry per root project) and a content pane. Pages are Home, Projects and Work.
-  - `WorkHost.ts` is a lean host that mounts `TableView`, `GanttView` or `KanbanView` into a container for a given scope.
-  - `pages/HomePage.ts`, `ProjectsPage.ts` and `shared.ts` hold the page and card helpers.
-  - **Projects page** (Work → Projects): dotpm's nested project list with its full toolbar, mounted from `src/views/ProjectListPanel.ts`, which I extracted from `DashboardView`. `DashboardView` now wraps the same panel, so both share one implementation and saved state. A click opens the project's work page in the shell.
+  - `CadenceShellView.ts` is a single-tab `ItemView` with a left rail (Home, Notes, Projects, All tasks, Timeline, Board, plus one entry per root project) and a content pane. Pages: Home, Notes, Projects, Work (task pages) and Overview.
+  - **Left click opens in the shell, middle click opens a new Obsidian tab** (`bindOpen` in `packages/ui/src/dom.ts`). Edit and Open as note still open tabs.
+  - **Work page:** the shell draws a Back button, "PROJECT" and the title, and below it hosts dotpm's own `ProjectView` (full bar: breadcrumb, mode, saved views, search, filter, sort, group, fields, zoom, Add task), built directly on a detached leaf (`detachedLeaf.ts`). The `ProjectViewHost` hook (`goTo`, `openOverview`, `startMode`, `modeChanged`) keeps its links in the shell. The old lean `WorkHost` is gone. CSS hides the hosted view's Obsidian tab bar.
+  - **Overview page:** `ProjectOverviewPanel` (extracted from `ProjectOverviewView`, host-agnostic via `OverviewNav`) is drawn in the shell. The tab view wraps the same panel.
+  - **Back:** an in-memory stack (`go()` pushes, `goBack()` pops), lost on reload, then Back goes to Projects. Each scope reopens in the view it was last left in (localStorage key `dotxpm-view-mode:<scope>`).
+  - **Projects page** (Work → Projects): dotpm's nested project list with its full toolbar, mounted from `src/views/ProjectListPanel.ts`, which I extracted from `DashboardView`; both share one implementation. Hovering a row shows an Overview button left of the progress bar (`onOpenOverview` on `ProjectRow`).
   - Styling is in `src/styles/shell.css`, imported from `src/styles/index.css`. Classes are prefixed `pmc-`. It uses only Obsidian theme variables and the interface font, with the theme accent as the one colour; cards are plain, and only warnings take red or orange.
-- **Notes page** (nav button under Home): the daily-note skill's `carry_todos.py` ported to plain code, no AI. The logic is in `packages/core/src/daily/carryTodos.ts`, and `src/daily/DailyNotes.ts` reads and writes the vault. Opening the page writes a note for each day after the newest one, up to today, each carrying the open to-dos from the day before. A gap over 31 days shows a button instead. The page is one column: the date picker (prev, date input, next, then a Today button when off today) sits under the "Notes" title, and below it the day's note as two cards, Ilo (`## Notes Ilo`) and Alexander (`## Notes Lex`), each an embedded live-preview editor (a detached `WorkspaceLeaf`) on the one note, narrowed to its section by `src/views/shell/sectionWindow.ts` (a CodeMirror extension that hides the rest and blocks edits outside it). Cards show no date, since the date bar has it; `## Notes Claude` is not shown. Settings: `dailyNotesFolder` and `dailyNoteTemplate`. It has unit tests.
-- **Registration:** `src/main.ts` registers the view, a ribbon icon, the command "Open workspace" and the section-window editor extension.
+- **Notes page** (nav button under Home): the daily-note skill's `carry_todos.py` ported to plain code, no AI. Logic is in `packages/core/src/daily/carryTodos.ts` and `src/daily/DailyNotes.ts`. Opening the page writes a note for each day after the newest, carrying the open to-dos forward (a gap over 31 days asks first). Under a date picker the day's note shows as two cards, Alexander (`## Notes Lex`) left and Ilo (`## Notes Ilo`) right, each an embedded live-preview editor on a detached leaf, narrowed to its section by `src/views/shell/sectionWindow.ts` (a CodeMirror extension). `## Notes Claude` is not shown. Settings: `dailyNotesFolder`, `dailyNoteTemplate`.
+- **Registration:** `src/main.ts` registers the view, a ribbon icon, the "Open workspace" command and the section-window extension.
 
 ## Where it's running
 - **Vault:** `/Users/ilo/Vaults/Kunstlijn`, the user's real vault.
@@ -35,17 +36,17 @@ dotxpm is my fork of **dotpm**, an Obsidian project-management plugin. It gives 
 
 ## Status
 - **Passing:** type check, lint, format and submission lint all pass, and the build succeeds.
-- **Known test failure:** one test fails (`packages/ui/src/views/snapshot.test.ts`, a date-format assertion). It fails on a clean checkout too.
-- **Untested visually:** never opened in Obsidian, including the Projects and Notes pages.
+- **Known test failure:** `packages/ui/src/views/snapshot.test.ts` (date format). It fails on a clean checkout too.
+- **Untested visually:** never opened in Obsidian: the shell, the hosted project view, the Overview, Projects and Notes pages.
 
 ## Known gaps and next steps
-1. **No toolbar in the work page.** It lacks filter, sort, group, search, saved views, field and column pickers, and timeline zoom. It reads the saved state per scope but cannot change it. Port it from `ProjectView`. This is the biggest piece.
-2. **Cadence-style rows and cards** for the Table, Timeline and Board still look like dotpm.
-3. **Home page:** it needs task ticking and more cards, such as a week view, recent activity and milestones.
-4. **Phone layout and dark mode** are untested.
-5. **Project overview and edit views** still open as separate tabs. Decide whether to fold them into the shell. So does the Projects list's right-click menu.
-6. **Branding:** the README, changelog and author still say dotpm. Keep the license credit.
-7. **Notes page:** the embedded editor uses an undocumented `WorkspaceLeaf` constructor and is untested in Obsidian, so check focus, height, that the leaf detaches on page change, and that the two editors on one file stay in sync. Moving loose items between subsections is by hand.
+1. **Look of the task pages:** the bar, rows and cards in the Table, Timeline and Board are still dotpm's (kept on purpose for the functionality).
+2. **Home page:** it needs task ticking and more cards, such as a week view, recent activity and milestones.
+3. **Phone layout and dark mode** are untested.
+4. **Project edit view and the hosted view's tab menu** (Edit, Open as note) still use tabs. Decide whether to fold them into the shell.
+5. **Seams the last review left alone:** one nav interface instead of `ProjectViewHost` plus `OverviewNav`; mode memory in the saved per-scope filters instead of localStorage; mounting only the hosted view's content area instead of hiding its tab bar by CSS.
+6. **Branding:** the README, changelog and author still say dotpm. Keep the license.
+7. **Detached leaves:** the Notes editors and the hosted project view rely on an undocumented `WorkspaceLeaf` constructor. Check focus, height, teardown on page change, and that the two note editors stay in sync.
 8. **More custom features:** ask what comes next.
 
 ## Commands
@@ -61,9 +62,9 @@ dotxpm is my fork of **dotpm**, an Obsidian project-management plugin. It gives 
 
 ## Keeping this document live
 This file is the source of truth for the next session.
-- **Update it in the same turn as the change,** before you report back.
+- **Update it when you commit,** not on every edit (the user's rule). Do it before the commit.
 - **Move items, don't pile them up.** When a next step is done, delete it from "Known gaps and next steps" and describe it under "What's built so far".
 - **Keep Status honest.** Update the check results, the failing tests and whether the UI has been tested in Obsidian. If you didn't run something, say so.
-- **Record decisions and their reasons,** such as why a view id was renamed, so nobody re-litigates them.
-- **Stay under 1200 words.** This is a hard limit. Check with `wc -w HANDOFF.md` after every edit. If an edit pushes it over, cut something else in the same turn.
-- **Never record secrets,** such as the API token from `data.json`.
+- **Record decisions and their reasons.**
+- **Stay under 1200 words.** This is a hard limit. Check with `wc -w HANDOFF.md`. If an edit pushes it over, cut something else in the same turn.
+- **Never record secrets,** like the API token.

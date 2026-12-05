@@ -91,3 +91,24 @@ export function showMenuBelow(menu: PlatformMenu, anchor: HTMLElement, align: 'l
   if (align === 'right') menu.showAtPosition({ x: rect.right, y: rect.bottom + 4, left: true })
   else menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 })
 }
+
+/**
+ * Left click opens something here; middle click opens it in a new Obsidian tab. A middle
+ * press is swallowed so the browser does not start autoscroll. Clicks that land inside
+ * `ignore`, such as a button in a row, are left to that element.
+ */
+export function bindOpen(el: HTMLElement, open: (inTab: boolean) => void, ignore?: string): void {
+  const ignored = (e: Event): boolean => !!ignore && e.target instanceof Element && !!e.target.closest(ignore)
+  el.addEventListener('click', (e) => {
+    if (!ignored(e)) open(false)
+  })
+  el.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault()
+  })
+  el.addEventListener('auxclick', (e) => {
+    if (e.button !== 1 || ignored(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    open(true)
+  })
+}

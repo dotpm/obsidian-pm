@@ -94,6 +94,25 @@
 .pm-project-row:hover .pm-task-title-text {
   color: var(--interactive-accent);
 }
+/* The Overview button sits left of the progress bar and shows while the row is hovered. */
+.pm-project-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pm-project-progress .pm-progress {
+  flex: 1;
+  min-width: 80px;
+}
+.pm-project-overview-btn {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.pm-project-row:hover .pm-project-overview-btn,
+.pm-project-overview-btn:focus-visible {
+  opacity: 1;
+}
 .pm-project-row-empty {
   font-size: var(--font-ui-smaller);
   color: var(--text-faint);

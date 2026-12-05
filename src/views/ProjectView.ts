@@ -109,7 +109,7 @@ interface ProjectViewState {
   [key: string]: unknown
 }
 
-const MODES: ViewMode[] = ['table', 'gantt', 'kanban']
+export const MODES: ViewMode[] = ['table', 'gantt', 'kanban']
 const MODE_ICONS: Record<ViewMode, string> = { table: 'table', gantt: 'chart-gantt', kanban: 'kanban' }
 const SCOPE_ICONS = { picked: 'layers', folder: 'folder', vault: 'vault' }
 const modeLabel = (mode: ViewMode): string =>
@@ -147,8 +147,25 @@ function specOf(state: ProjectViewState): ScopeSpec | null {
   return null
 }
 
+/**
+ * What the workspace shell decides when it hosts this view in place of an Obsidian tab. The
+ * view keeps its whole header; the shell only answers where its links lead and which mode
+ * a scope reopens in.
+ */
+export interface ProjectViewHost {
+  /** Moves to another scope, or opens it in a new Obsidian tab. */
+  goTo: (spec: ScopeSpec, newTab: boolean) => Promise<void>
+  openOverview: (path: string) => Promise<void>
+  /** The mode a scope opens in, when the host has one to restore. */
+  startMode: (spec: ScopeSpec) => ViewMode | null
+  /** The mode changed inside the view. */
+  modeChanged: (spec: ScopeSpec, mode: ViewMode) => void
+}
+
 export class ProjectView extends ItemView {
   plugin: PMPlugin
+  /** Set by a shell that hosts this view. Left null, the view is a tab and navigates through the router. */
+  host: ProjectViewHost | null = null
   projectScope: ProjectScope | null = null
   private spec: ScopeSpec | null = null
   /** The project last shown on its own, which "This project" returns to from a wider scope. */
@@ -199,11 +216,14 @@ export class ProjectView extends ItemView {
     this.navigation = false
     this.keyScope = new Scope(this.app.scope)
     this.scope = this.keyScope
-    this.keyScope.register(['Mod'], 's', () => {
-      if (!this.viewChanges().length) return true
-      safeAsync(() => this.updateActiveView())()
-      return false
-    })
+    this.keyScope.register(['Mod'], 's', () => this.handleSave())
+  }
+
+  /** Saves the open saved view when it has changes. True lets the key press go on. */
+  handleSave(): boolean {
+    if (!this.viewChanges().length) return true
+    safeAsync(() => this.updateActiveView())()
+    return false
   }
 
   getViewType(): string {
@@ -363,7 +383,7 @@ export class ProjectView extends ItemView {
     }
     if (this.defaultViewAppliedFor !== this.projectScope.key) {
       this.defaultViewAppliedFor = this.projectScope.key
-      this.currentView = this.projectScope.config.defaultView
+      this.currentView = this.host?.startMode(this.projectScope.spec) ?? this.projectScope.config.defaultView
     }
     this.loadFilterFromSettings()
     this.zoom = clampZoom(Number(this.app.loadLocalStorage(this.zoomKey())) || 100)
@@ -381,6 +401,10 @@ export class ProjectView extends ItemView {
 
   /** Moves this leaf to another scope in the same mode, or opens it in a new tab. */
   private async goTo(spec: ScopeSpec, newTab: boolean): Promise<void> {
+    if (this.host) {
+      await this.host.goTo(spec, newTab)
+      return
+    }
     if (newTab) {
       await this.plugin.router.openScope(spec)
       return
@@ -424,7 +448,7 @@ export class ProjectView extends ItemView {
     if (view.fields) this.fields = structuredClone(view.fields)
     if (view.ganttGranularity) this.granularity = view.ganttGranularity
     if (view.nonWorkingDays) this.nonWorkingDays = structuredClone(view.nonWorkingDays)
-    if (view.viewMode) this.currentView = view.viewMode
+    if (view.viewMode) this.setMode(view.viewMode)
   }
 
   private activeView(): SavedView | undefined {
@@ -682,15 +706,27 @@ export class ProjectView extends ItemView {
       item
         .setTitle(t('views.overview'))
         .setIcon('file-text')
-        .onClick(safeAsync(() => this.plugin.router.openProjectOverview(primary.filePath, this.leaf)))
+        .onClick(
+          safeAsync(() =>
+            this.host
+              ? this.host.openOverview(primary.filePath)
+              : this.plugin.router.openProjectOverview(primary.filePath, this.leaf)
+          )
+        )
     )
   }
 
   private switchMode(mode: ViewMode): void {
     if (mode === this.currentView) return
-    this.currentView = mode
+    this.setMode(mode)
     this.renderHeader()
     this.renderCurrentView()
+  }
+
+  /** Changes the mode and tells a hosting shell, which remembers it per scope. */
+  private setMode(mode: ViewMode): void {
+    this.currentView = mode
+    if (this.spec) this.host?.modeChanged(this.spec, mode)
   }
 
   private openSwitcher(anchor: HTMLElement, scope: ProjectScope, primary: Project): void {

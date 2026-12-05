@@ -1,9 +1,10 @@
-import { type App, type Component, type MarkdownView, Notice, type TFile, WorkspaceLeaf } from 'obsidian'
+import { type Component, type MarkdownView, Notice, type TFile, type WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
 import { addDays, daysBetween, formatDateLong, t, tn, today } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
 import { DailyNotes, type DailyPlan, type DailyWrite, MAX_AUTO_SYNC_DAYS } from '../../../daily/DailyNotes'
 import type { EditorView } from '@codemirror/view'
+import { DetachedLeaf } from '../detachedLeaf'
 import { findSection, setSectionHeading } from '../sectionWindow'
 import { card, pageHeader } from './shared'
 
@@ -16,10 +17,6 @@ export interface NotesPageContext {
   alive: () => boolean
   setDate: (iso: string) => void
 }
-
-// The constructor is not in the public typings. A leaf that is never added to the
-// workspace is the usual way to embed an editor.
-const DetachedLeaf = WorkspaceLeaf as unknown as new (app: App) => WorkspaceLeaf
 
 /**
  * The daily note, without the AI. It shows the note for the chosen day and keeps the
@@ -120,8 +117,8 @@ function renderSynced(parent: HTMLElement, written: DailyWrite[]): void {
 
 /** Whose notes sit under which heading of the daily note. The note is shared, each person has a section. */
 const PEOPLE = [
-  { heading: 'Notes Ilo', label: 'Ilo' },
-  { heading: 'Notes Lex', label: 'Alexander' }
+  { heading: 'Notes Lex', label: 'Alexander' },
+  { heading: 'Notes Ilo', label: 'Ilo' }
 ] as const
 
 /**

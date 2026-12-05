@@ -1,25 +1,39 @@
+import { setIcon } from 'obsidian'
 import type PMPlugin from '#main'
 import { formatDateShort, projectProgress, t, today, type ProjectListItem } from '@dotpm/core'
 import type { ScopeSpec, TaskRef } from '#store'
-import { safeAsync } from '@dotpm/ui'
+import { bindOpen, safeAsync } from '@dotpm/ui'
 
 export interface PageActions {
-  open: (spec: ScopeSpec) => Promise<void>
+  /** A scope's task page. `inTab` is a middle click: a new Obsidian tab. */
+  open: (spec: ScopeSpec, inTab?: boolean) => Promise<void>
+  /** A project's overview page. */
+  openOverview: (path: string, inTab?: boolean) => Promise<void>
   newProject: () => void
+}
+
+/** The Back button of a page header. */
+export function backButton(parent: HTMLElement, onClick: () => void): void {
+  const back = parent.createEl('button', { cls: 'pmc-back' })
+  setIcon(back.createSpan('pmc-back-icon'), 'arrow-left')
+  back.createSpan({ text: t('shell.back') })
+  back.addEventListener('click', onClick)
 }
 
 export function pageHeader(
   parent: HTMLElement,
   eyebrow: string,
   title: string,
-  subtitle?: string
-): { actions: HTMLElement; text: HTMLElement } {
+  subtitle?: string,
+  onBack?: () => void
+): { actions: HTMLElement; text: HTMLElement; title: HTMLElement } {
   const header = parent.createDiv('pmc-page-header')
   const text = header.createDiv('pmc-page-text')
+  if (onBack) backButton(text, onBack)
   text.createDiv({ cls: 'pmc-eyebrow', text: eyebrow })
-  text.createDiv({ cls: 'pmc-title', text: title })
+  const titleEl = text.createDiv({ cls: 'pmc-title', text: title })
   if (subtitle) text.createDiv({ cls: 'pmc-subtitle', text: subtitle })
-  return { actions: header.createDiv('pmc-page-actions'), text }
+  return { actions: header.createDiv('pmc-page-actions'), text, title: titleEl }
 }
 
 /** A titled card, the unit Home is built from. Plain unless a tone marks a problem or a warning. */
@@ -48,9 +62,13 @@ export function progressBar(parent: HTMLElement, done: number, total: number, ov
   fill.style.width = `${pct}%`
 }
 
-export function projectCard(parent: HTMLElement, item: ProjectListItem, onOpen: () => Promise<void>): HTMLElement {
+export function projectCard(
+  parent: HTMLElement,
+  item: ProjectListItem,
+  onOpen: (inTab: boolean) => Promise<void>
+): HTMLElement {
   const el = parent.createDiv('pmc-project-card')
-  el.addEventListener('click', safeAsync(onOpen))
+  bindOpen(el, safeAsync(onOpen))
   const top = el.createDiv('pmc-project-top')
   top.createSpan({ cls: 'pmc-project-title', text: item.title })
   const pct = item.total ? Math.round((item.done / item.total) * 100) : 0

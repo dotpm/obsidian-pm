@@ -66,7 +66,9 @@ const groupLabel = (group: ProjectGroupBy): string =>
 
 export interface ProjectListPanelOptions {
   /** Where a click on a project goes. */
-  openProject: (path: string) => Promise<void>
+  openProject: (path: string, inTab?: boolean) => Promise<void>
+  /** Where a project's Overview button and menu entry go. A new tab when left out. */
+  openOverview?: (path: string, inTab?: boolean) => Promise<void>
   /**
    * The panel sits inside another page that already names it and offers New project,
    * so the toolbar leaves out the breadcrumb and the button.
@@ -456,7 +458,9 @@ export class ProjectListPanel {
       plugin,
       contentEl: this.bodyEl,
       fields: this.shownFields(),
-      openProject: (path) => this.opts.openProject(path),
+      openProject: (path, inTab) => this.opts.openProject(path, inTab),
+      openOverview: (path, inTab) =>
+        this.opts.openOverview?.(path, inTab) ?? this.plugin.router.openProjectOverview(path),
       redraw: () => this.renderList()
     }
     renderProjectTable(ctx, groups, this.state.group, this.collapsedGroups)

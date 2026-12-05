@@ -1,9 +1,11 @@
 import { type ProjectListField, t, tn } from '@dotpm/core'
 import { AvatarStack, type AvatarPerson } from '#primitives/AvatarStack'
 import { Chip } from '#primitives/Chip'
+import { ChipButton } from '#primitives/ChipButton'
 import { CollapseToggle } from '#primitives/CollapseToggle'
 import { IconButton } from '#primitives/IconButton'
 import { ProgressBar } from '#primitives/ProgressBar'
+import { bindOpen } from '../dom'
 import { renderDueChip, type DueUrgency } from './dueChip'
 import { renderGlyph } from './properties'
 import { renderTreeGuides } from './treeGuides'
@@ -32,6 +34,10 @@ export interface ProjectRowProps {
   /** Leave it out while the list can't collapse, such as during a search: the row then has no toggle. */
   onToggleCollapsed?: () => void
   onClick: () => void
+  /** Middle click on the row. */
+  onMiddleClick?: () => void
+  /** Shows an Overview button on hover, left of the progress bar, or before the actions when that column is off. */
+  onOpenOverview?: (inTab: boolean) => void
   onContextMenu: (e: MouseEvent) => void
   onActions: (e: MouseEvent) => void
 }
@@ -66,26 +72,38 @@ export class ProjectRow {
     for (const field of props.fields) renderCell(this.el.createEl('td', { cls: 'pm-table-cell' }), field, props)
 
     const actions = this.el.createEl('td', { cls: 'pm-table-cell pm-table-cell-actions' })
+    if (!props.fields.includes('progress')) renderOverviewButton(actions, props)
     new IconButton(actions)
       .setIcon('more-horizontal')
       .setTooltip(t('cell.projectActions'))
       .setRevealOnHover(true)
       .onClick((e) => props.onActions(e))
 
-    this.el.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement
-      if (target.closest(ROW_IGNORE_SELECTOR)) return
-      props.onClick()
-    })
+    bindOpen(this.el, (inTab) => (inTab ? props.onMiddleClick?.() : props.onClick()), ROW_IGNORE_SELECTOR)
     this.el.addEventListener('contextmenu', (e) => props.onContextMenu(e))
   }
+}
+
+/** The progress cell's row: the hover-only Overview button, then the bar. */
+function renderProgressSlot(cell: HTMLElement, props: ProjectRowProps): HTMLElement {
+  const slot = cell.createDiv('pm-project-progress')
+  renderOverviewButton(slot, props)
+  return slot
+}
+
+function renderOverviewButton(parent: HTMLElement, props: ProjectRowProps): void {
+  const { onOpenOverview } = props
+  if (!onOpenOverview) return
+  const button = new ChipButton(parent).setLabel(t('projectRow.overview'))
+  button.el.addClass('pm-project-overview-btn')
+  bindOpen(button.el, onOpenOverview)
 }
 
 function renderCell(cell: HTMLElement, field: ProjectListField, props: ProjectRowProps): void {
   switch (field) {
     case 'progress':
       cell.addClass('pm-table-cell-progress')
-      new ProgressBar(cell)
+      new ProgressBar(renderProgressSlot(cell, props))
         .setSize('sm')
         .setValue(props.tasksTotal ? (props.tasksDone / props.tasksTotal) * 100 : 0)
         .setColor(props.color)
