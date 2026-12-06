@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed "Open with sub-projects" naming the view after whichever sub-project sorts first alphabetically (e.g. "Billing and sub-projects") instead of the project it was opened from; new tasks and the view's settings now follow that project too
 - Fixed table columns shifting left instead of widening when dragging a column edge to the right
 - Fixed resized table columns snapping back narrower when the table is wider than the view
 
