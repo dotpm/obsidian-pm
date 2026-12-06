@@ -12,7 +12,7 @@ describe('values', () => {
 
   it('reads a phase however the vault wrote it', () => {
     expect(normalizePhase('0 - Voorbereiding')).toBe('0. Voorbereiding')
-    expect(normalizePhase('3')).toBe('3. Pilot-akkoord')
+    expect(normalizePhase('3')).toBe('3. Verdieping')
     expect(normalizePhase('geen interesse')).toBe('Verloren')
     expect(normalizePhase('on hold')).toBe('On hold')
     expect(normalizePhase('Iets anders')).toBe('Iets anders')

@@ -15,6 +15,8 @@ import { renderClientsPage } from './pages/people/ClientsPage'
 import { renderContactsPage } from './pages/people/ContactsPage'
 import { renderClientPage } from './pages/people/ClientPage'
 import { renderContactPage } from './pages/people/ContactPage'
+import { renderOrgPage } from './pages/people/OrgPage'
+import { renderOrgsPage } from './pages/people/OrgsPage'
 import type { PeopleActions } from './pages/people/common'
 import type { ProjectListPanel } from '../ProjectListPanel'
 
@@ -27,16 +29,20 @@ export type ShellPage =
   | 'work'
   | 'overview'
   | 'clients'
+  | 'orgs'
   | 'contacts'
   | 'client'
+  | 'org'
   | 'contact'
+
+type PeoplePage = Extract<ShellPage, 'clients' | 'orgs' | 'contacts' | 'client' | 'org' | 'contact'>
 
 export interface ShellState extends Record<string, unknown> {
   page?: ShellPage
   scope?: ScopeSpec
   /** The day the Notes page shows, as `YYYY-MM-DD`. Today when absent. */
   date?: string
-  /** The note a client or contact page shows. */
+  /** The note a client, org or contact page shows. */
   target?: string
 }
 
@@ -244,14 +250,15 @@ export class CadenceShellView extends ItemView {
     await this.show(previous.page, previous.spec, previous.target)
   }
 
-  /** What the client and contact pages ask of this shell. A middle click opens the note in a tab. */
+  /** What the People pages ask of this shell. A middle click opens the note in a tab. */
   private peopleActions(): PeopleActions {
     const run = (task: () => Promise<void>): void => safeAsync(task)()
-    const open = (page: 'client' | 'contact', path: string, inTab?: boolean): void =>
+    const open = (page: PeoplePage, path: string, inTab?: boolean): void =>
       run(() => (inTab ? this.plugin.openAsMarkdown(path) : this.go(page, { target: path })))
     return {
       openClient: (path, inTab) => open('client', path, inTab),
       openContact: (path, inTab) => open('contact', path, inTab),
+      openOrg: (path, inTab) => open('org', path, inTab),
       openTasks: (path, inTab) => run(() => this.openWork({ kind: 'subtree', path }, inTab)),
       openNote: (path) => run(() => this.plugin.openAsMarkdown(path)),
       openTask: (path) => run(() => this.plugin.router.openTask({ filePath: path }))
@@ -296,6 +303,7 @@ export class CadenceShellView extends ItemView {
         label: t('shell.people'),
         items: [
           { id: 'clients', label: t('shell.clients'), icon: 'school', go: { page: 'clients' }, also: 'client' },
+          { id: 'orgs', label: t('shell.orgs'), icon: 'building', go: { page: 'orgs' }, also: 'org' },
           { id: 'contacts', label: t('shell.contacts'), icon: 'contact', go: { page: 'contacts' }, also: 'contact' }
         ]
       },
@@ -389,8 +397,10 @@ export class CadenceShellView extends ItemView {
         await this.renderOverview()
         break
       case 'clients':
+      case 'orgs':
       case 'contacts':
       case 'client':
+      case 'org':
       case 'contact':
         this.renderPeople(this.page, token)
         break
@@ -398,7 +408,7 @@ export class CadenceShellView extends ItemView {
   }
 
   /** A People page, which follows the people index itself for as long as its component lives. */
-  private renderPeople(page: 'clients' | 'contacts' | 'client' | 'contact', token: number): void {
+  private renderPeople(page: PeoplePage, token: number): void {
     const component = new Component()
     this.addChild(component)
     this.pageComponent = component
@@ -410,8 +420,10 @@ export class CadenceShellView extends ItemView {
     }
     const path = this.target ?? ''
     if (page === 'clients') renderClientsPage(this.paneEl, ctx)
+    else if (page === 'orgs') renderOrgsPage(this.paneEl, ctx)
     else if (page === 'contacts') renderContactsPage(this.paneEl, ctx)
     else if (page === 'client') renderClientPage(this.paneEl, ctx, path, this.back)
+    else if (page === 'org') renderOrgPage(this.paneEl, ctx, path, this.back)
     else renderContactPage(this.paneEl, ctx, path, this.back)
   }
 

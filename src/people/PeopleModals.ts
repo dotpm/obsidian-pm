@@ -4,13 +4,13 @@ import { CHANNELS, displayName, t, today } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
 import { createLinkedTask, followUpProject, logContact, meetingsProject } from './peopleOps'
 
-/** A note a touch or a task can be about: a contact, or a client when there is nobody to name. */
+/** A note a touch or a task can be about: a contact, or a client or org when there is nobody to name. */
 export interface PersonTarget {
   path: string
   label: string
   /** The client the person works at, or the client itself. */
   clientPath: string | null
-  kind: 'contact' | 'client'
+  kind: 'contact' | 'client' | 'org'
 }
 
 const BY_KEY = 'dotxpm-log-by'
@@ -23,7 +23,7 @@ function dateInput(setting: Setting, value: string, onChange: (value: string) =>
   })
 }
 
-/** A task about a person, on one of us, in their client's project or the follow-up project. */
+/** A task about a person, client or org, on one of us, in the project `followUpProject` picks. */
 async function createFollowUp(
   plugin: PMPlugin,
   target: PersonTarget,
@@ -31,7 +31,7 @@ async function createFollowUp(
   due: string,
   by: string
 ): Promise<boolean> {
-  const projectPath = followUpProject(plugin, target.clientPath)
+  const projectPath = await followUpProject(plugin, target)
   if (!projectPath) {
     new Notice(t('people.noFollowUpProject'))
     return false

@@ -80,7 +80,10 @@ export function renderPropertyControl(
   const write = (value: unknown): void => safeAsync(() => setField(plugin.app, path, field.key, value))()
   const raw = fm[field.key]
   const text = asText(raw)
-  const clients = once(() => noteItems(plugin, plugin.people.clients(), path, 'school'))
+  const organisations = once(() => [
+    ...noteItems(plugin, plugin.people.clients(), path, 'school'),
+    ...noteItems(plugin, plugin.people.orgs(), path, 'building')
+  ])
   const contacts = once(() => noteItems(plugin, plugin.people.contacts(), path, 'user'))
 
   switch (field.kind) {
@@ -167,7 +170,7 @@ export function renderPropertyControl(
         placeholder: t('people.search'),
         selected: () => (value ? [value] : []),
         labelFor: displayName,
-        options: () => (field.kind === 'organisation' ? clients() : [...team(), ...contacts()]),
+        options: () => (field.kind === 'organisation' ? organisations() : [...team(), ...contacts()]),
         add: set,
         remove: () => set(''),
         create: set,

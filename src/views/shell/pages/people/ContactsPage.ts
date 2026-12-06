@@ -124,25 +124,34 @@ function renderList(
     rows(card(parent, t('shell.contacts')), actions, contacts, now)
     return
   }
-  // Clients first, in name order, then other organisations, then people with none.
-  const groups = new Map<string, { label: string; client: string | null; items: ContactEntry[] }>()
-  for (const contact of contacts) {
-    const key = contact.clientPath ?? (contact.organisation ? `text:${nameKey(contact.organisation)}` : '')
-    const group = groups.get(key) ?? { label: contact.organisation, client: contact.clientPath, items: [] }
-    group.items.push(contact)
-    groups.set(key, group)
+  // Clients first, in name order, then orgs, then organisations only named, then people with none.
+  interface Group {
+    label: string
+    rank: number
+    open?: { text: string; onClick: () => void }
+    items: ContactEntry[]
   }
-  const rank = (key: string, client: string | null): number => (client ? 0 : key ? 1 : 2)
-  const ordered = [...groups.entries()].sort(
-    ([ka, a], [kb, b]) => rank(ka, a.client) - rank(kb, b.client) || a.label.localeCompare(b.label)
-  )
-  for (const [, group] of ordered) {
-    const clientPath = group.client
-    const body = card(
-      parent,
-      `${group.label || t('people.noOrganisation')} — ${group.items.length}`,
-      clientPath ? { text: t('people.openClient'), onClick: () => actions.openClient(clientPath) } : undefined
-    )
+  const groups = new Map<string, Group>()
+  for (const contact of contacts) {
+    const { clientPath, orgPath, organisation } = contact
+    const key = clientPath ?? orgPath ?? (organisation ? `text:${nameKey(organisation)}` : '')
+    let group = groups.get(key)
+    if (!group) {
+      group = { label: organisation, rank: key ? 2 : 3, items: [] }
+      if (clientPath) {
+        group.rank = 0
+        group.open = { text: t('people.openClient'), onClick: () => actions.openClient(clientPath) }
+      } else if (orgPath) {
+        group.rank = 1
+        group.open = { text: t('people.openOrg'), onClick: () => actions.openOrg(orgPath) }
+      }
+      groups.set(key, group)
+    }
+    group.items.push(contact)
+  }
+  const ordered = [...groups.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label))
+  for (const group of ordered) {
+    const body = card(parent, `${group.label || t('people.noOrganisation')} — ${group.items.length}`, group.open)
     rows(body, actions, group.items, now)
   }
 }

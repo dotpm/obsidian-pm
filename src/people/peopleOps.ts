@@ -11,6 +11,8 @@ import {
   formatLogLine,
   type LogEntry,
   makeTask,
+  ORG_FLAG,
+  ORG_KEYS,
   PHASES,
   sanitizeFileName,
   t,
@@ -18,7 +20,7 @@ import {
   today
 } from '@dotpm/core'
 import { personLink } from '#store'
-import { ensureFolder, newProjectFolder } from '#store/vaultFs'
+import { ensureFolder, findIgnoringCase, newProjectFolder, projectFilePath } from '#store/vaultFs'
 
 /** Writes one property. An empty value is kept as an empty key, the way the templates leave it. */
 export async function setField(app: App, path: string, key: string, value: unknown): Promise<void> {
@@ -103,28 +105,62 @@ async function clientTemplateBody(plugin: PMPlugin): Promise<string> {
 }
 
 /**
- * A new client: a project under the clients folder's project, the way the DKO schools are,
- * so its tasks, timeline and board come with it. It starts from the client template.
+ * A People project: under `parent`, with the team on it, and its frontmatter set up by
+ * `setup`. One that already exists under that name, matched without case, is returned as
+ * it is: made a moment ago and not indexed yet, or made by hand.
  */
-export async function createClient(plugin: PMPlugin, name: string): Promise<TFile> {
+async function peopleProject(
+  plugin: PMPlugin,
+  title: string,
+  parent: string | null,
+  icon: string,
+  setup: ((fm: Record<string, unknown>) => void) | null,
+  options: { dir?: string; description?: string } = {}
+): Promise<TFile> {
   const { app } = plugin
-  const parent = clientsParent(plugin)
-  const dir = parent ? newProjectFolder(app, plugin.settings.projectsFolder, parent) : folder(plugin, 'clientsFolder')
-  const project = await plugin.store.createProject(name.trim(), dir, {
-    icon: 'lucide-building-2',
+  const name = title.trim()
+  const dir = options.dir ?? newProjectFolder(app, plugin.settings.projectsFolder, parent ?? undefined)
+  const existing = findIgnoringCase(app, projectFilePath(name, dir))
+  if (existing instanceof TFile) return existing
+  const project = await plugin.store.createProject(name, dir, {
+    icon,
     teamMembers: [...plugin.settings.globalTeamMembers],
-    description: await clientTemplateBody(plugin),
+    description: options.description,
     parentPath: parent ?? undefined
   })
   const file = app.vault.getFileByPath(project.filePath)
   if (!file) throw new Error(project.filePath)
-  await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-    fm[CLIENT_FLAG] = true
-    for (const key of CLIENT_KEYS) if (!(key in fm)) fm[key] = null
-    fm.fase = PHASES[0]
-    fm.start = today().toString()
-  })
+  if (setup) await app.fileManager.processFrontMatter(file, setup)
   return file
+}
+
+/** Marks a note as `flag`, with every key of its kind present, empty where unset. */
+function flagged(flag: string, keys: string[]): (fm: Record<string, unknown>) => void {
+  return (fm) => {
+    fm[flag] = true
+    for (const key of keys) if (!(key in fm)) fm[key] = null
+  }
+}
+
+/**
+ * A new client: a project under the clients folder's project, the way the DKO schools are,
+ * so its tasks, timeline and board come with it. It starts from the client template.
+ */
+export async function createClient(plugin: PMPlugin, name: string): Promise<TFile> {
+  const parent = clientsParent(plugin)
+  const flag = flagged(CLIENT_FLAG, CLIENT_KEYS)
+  return peopleProject(
+    plugin,
+    name,
+    parent,
+    'lucide-building-2',
+    (fm) => {
+      flag(fm)
+      fm.fase = PHASES[0]
+      fm.start = today().toString()
+    },
+    { dir: parent ? undefined : folder(plugin, 'clientsFolder'), description: await clientTemplateBody(plugin) }
+  )
 }
 
 interface LinkedTaskSpec {
@@ -174,12 +210,53 @@ export async function createLinkedTask(plugin: PMPlugin, spec: LinkedTaskSpec): 
   return file
 }
 
-/** Where a follow-up for a contact goes: their client's project, else the follow-up project. */
-export function followUpProject(plugin: PMPlugin, clientPath: string | null): string | null {
-  if (clientPath && plugin.index.projectRef(clientPath)) return clientPath
+/** The follow-up project from the settings, or the clients folder's project when it is not set. */
+function followUpBase(plugin: PMPlugin): string | null {
   const setting = normalizePath(plugin.settings.followUpProject.trim())
-  if (setting && plugin.index.projectRef(setting)) return setting
-  return clientsParent(plugin)
+  return setting && plugin.index.projectRef(setting) ? setting : clientsParent(plugin)
+}
+
+/**
+ * A new org: a project under the follow-up project, the way clients sit under Sales, so
+ * tasks about its people have a home.
+ */
+export function createOrg(plugin: PMPlugin, name: string): Promise<TFile> {
+  return peopleProject(plugin, name, followUpBase(plugin), 'lucide-building', flagged(ORG_FLAG, ORG_KEYS))
+}
+
+/** Who a follow-up is about: a contact, or a client or org itself. */
+export interface FollowUpTarget {
+  path: string
+  clientPath: string | null
+  kind: 'contact' | 'client' | 'org'
+}
+
+/**
+ * Where a follow-up goes. A client or org, or someone at one: its project. Someone whose
+ * organisation is only written as text: that organisation, made an org first, and they are
+ * linked to it. Anyone else: a sub-project of the follow-up project named after them.
+ */
+export async function followUpProject(plugin: PMPlugin, target: FollowUpTarget): Promise<string | null> {
+  const contact = target.kind === 'contact' ? plugin.people.contact(target.path) : null
+  const home = contact
+    ? (contact.clientPath ?? contact.orgPath)
+    : target.kind === 'org'
+      ? target.path
+      : target.clientPath
+  const base = followUpBase(plugin)
+  if (home) return plugin.index.projectRef(home) ? home : base
+  if (!contact) return base
+  if (contact.organisation) {
+    // The index already matched the name against every client and org, so this one is new.
+    const org = await createOrg(plugin, contact.organisation)
+    const link = linkFrom(plugin.app, org.path, contact.path)
+    if (link) await setField(plugin.app, contact.path, 'organisatie', link)
+    return org.path
+  }
+  if (!base) return null
+  const lower = contact.name.toLowerCase()
+  const known = plugin.index.childRefs(base, true).find((ref) => ref.title.toLowerCase() === lower)
+  return known?.path ?? (await peopleProject(plugin, contact.name, base, 'lucide-user', null)).path
 }
 
 export function meetingsProject(plugin: PMPlugin): string | null {

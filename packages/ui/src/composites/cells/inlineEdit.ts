@@ -36,8 +36,11 @@ export function makeInlineEdit(opts: InlineEditOpts): void {
   let typed = false
   input.addEventListener('blur', save)
   input.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') save()
-    else if (ev.key === 'Escape') cancel()
+    // Enter ends the edit; leaving the field saves it.
+    if (ev.key === 'Enter') {
+      ev.preventDefault()
+      input.blur()
+    } else if (ev.key === 'Escape') cancel()
     else typed = true
   })
 

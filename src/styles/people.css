@@ -55,6 +55,12 @@
 .pmc-ptable-clients .pmc-ptable-row {
   grid-template-columns: minmax(180px, 2.2fr) minmax(150px, 1.6fr) minmax(120px, 1.4fr) 60px 70px 70px 90px;
 }
+.pmc-ptable-orgs {
+  min-width: 560px;
+}
+.pmc-ptable-orgs .pmc-ptable-row {
+  grid-template-columns: minmax(180px, 2fr) minmax(160px, 2fr) 70px 90px;
+}
 .pmc-ptable-row {
   display: grid;
   align-items: center;
@@ -309,8 +315,17 @@
 .pmc-detail .pmc-row-time {
   flex-basis: 64px;
 }
-.pmc-reach:not(:empty) {
-  margin-top: 8px;
+/* Role and organisation, then the ways to reach them on the same line. */
+.pmc-subtitle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 18px;
+  row-gap: 4px;
+}
+.pmc-subtitle-row > .pmc-subtitle,
+.pmc-subtitle-row > .pmc-reach {
+  margin-top: 6px;
 }
 .pmc-reach-link {
   display: inline-flex;

@@ -39,7 +39,7 @@ What is still to build for Clients and Contacts. The order is the suggested buil
 
 ## 5. Polish
 
-- From phase 2 onwards, also warn when no coordinator or influencer is known.
+- From Pilot-akkoord (phase 2) onwards, also warn when no coordinator or influencer is known.
 - In Activity, show the line from the daily note that names the person.
 - When a field is changed elsewhere, redraw only that field row. This replaces the "wait while a picker is open" retry on the detail pages.
 
@@ -47,10 +47,6 @@ What is still to build for Clients and Contacts. The order is the suggested buil
 
 - Sending email or calendar invites: needs outside services.
 - Revenue or licence value per school: no field for it yet.
-
-## Vault to-dos (not code)
-
-- Add Aalter with **+ Client**, then set Klant on its meeting task.
 
 ---
 

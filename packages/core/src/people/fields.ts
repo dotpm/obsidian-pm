@@ -11,13 +11,15 @@ import { LOG_HEADING } from './activity'
 export const CLIENT_FLAG = 'pm-client'
 /** Marks a note as a contact: anyone we keep a relationship with. */
 export const CONTACT_FLAG = 'pm-contact'
+/** Marks a note as an org: an organisation we know people at but do not sell to. Its project note. */
+export const ORG_FLAG = 'pm-org'
 
 /** The pipeline, one phase per meeting milestone of the vault's client pipeline. */
 export const PHASES = [
   '0. Voorbereiding',
   '1. Kennismaking',
-  '2. Verdieping',
-  '3. Pilot-akkoord',
+  '2. Pilot-akkoord',
+  '3. Verdieping',
   '4. Pilot',
   '5. Evaluatie & beslissing',
   '6. Uitrol & ambassadeur'
@@ -27,7 +29,8 @@ export const PHASE_LOST = 'Verloren'
 /** Every value `fase` can take: the pipeline, then the two ways out of it. */
 export const ALL_PHASES: readonly string[] = [...PHASES, PHASE_ON_HOLD, PHASE_LOST]
 
-export const CLIENT_TYPES = ['DKO-academie', 'Muziekschool', 'Kunstacademie', 'Privé groot', 'Privé klein', 'Andere']
+export const CLIENT_TYPES = ['Kunstacademie', 'Muziekschool', 'Privé groot', 'Privé klein', 'Andere']
+export const ORG_TYPES = ['Bedrijf', 'Overheid', 'Vzw', 'Onderwijs', 'Netwerk', 'Andere']
 export const FUNCTIONS = ['Directie', 'Coördinator', 'Leerkracht', 'Secretariaat', 'IT', 'Andere']
 export const DECISION_ROLES = ['Beslisser', 'Beïnvloeder', 'Gebruiker', 'Ambassadeur']
 export const NETWORK_KINDS = ['Connector', 'Adviseur', 'Expert', 'Partner', 'Investeerder', 'Mentor', 'Andere']
@@ -80,6 +83,7 @@ export const CLIENT_FIELD_GROUPS: FieldGroup[] = [
       { key: 'aantal_leerlingen', label: 'people.field.aantal_leerlingen', kind: 'number' },
       { key: 'huidige_software', label: 'people.field.huidige_software', kind: 'text' },
       { key: 'gemeente', label: 'people.field.gemeente', kind: 'text' },
+      { key: 'officiele_naam', label: 'people.field.officiele_naam', kind: 'text' },
       { key: 'adres', label: 'people.field.adres', kind: 'text' },
       { key: 'website', label: 'people.field.website', kind: 'url' },
       { key: 'via', label: 'people.field.via', kind: 'person' }
@@ -149,6 +153,23 @@ export const CONTACT_KEYS = CONTACT_FIELD_GROUPS.flatMap((group) => group.fields
 )
 
 export const CLIENT_KEYS = ['fase', ...CLIENT_FIELD_GROUPS.flatMap((group) => group.fields.map((field) => field.key))]
+
+export const ORG_FIELD_GROUPS: FieldGroup[] = [
+  {
+    heading: 'people.group.org',
+    fields: [
+      { key: 'orgtype', label: 'people.field.orgtype', kind: 'select', options: ORG_TYPES },
+      { key: 'opvolging', label: 'people.field.opvolging', kind: 'team' },
+      { key: 'gemeente', label: 'people.field.gemeente', kind: 'text' },
+      { key: 'officiele_naam', label: 'people.field.officiele_naam', kind: 'text' },
+      { key: 'adres', label: 'people.field.adres', kind: 'text' },
+      { key: 'website', label: 'people.field.website', kind: 'url' },
+      { key: 'via', label: 'people.field.via', kind: 'person' }
+    ]
+  }
+]
+
+export const ORG_KEYS = ORG_FIELD_GROUPS.flatMap((group) => group.fields.map((field) => field.key))
 
 /** The sections a new contact note's body starts with: the CRM and PRM templates merged. */
 export const CONTACT_BODY = [

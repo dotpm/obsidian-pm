@@ -6,10 +6,11 @@ import type { ClientEntry } from '../../../../people/PeopleIndex'
 import { createClient } from '../../../../people/peopleOps'
 import { card, pageHeader } from '../shared'
 import {
-  clientSubtitle,
   followPeople,
+  kindAndTown,
   isDecider,
   lastContactCell,
+  matchesQuery,
   ownerAvatars,
   type PeopleActions,
   type PeopleContext,
@@ -84,11 +85,7 @@ export function renderClientsPage(parent: HTMLElement, ctx: PeopleContext): void
 function filter(plugin: PMPlugin, clients: ClientEntry[], query: string): ClientEntry[] {
   const q = nameKey(query)
   if (!q) return clients
-  return clients.filter((client) => {
-    const people = plugin.people.contactsOf(client.path).map((c) => c.name)
-    const hay = [client.name, client.phase ?? '', ...Object.values(client.fm).map(asText), ...people]
-    return nameKey(hay.join(' ')).includes(q)
-  })
+  return clients.filter((client) => matchesQuery(plugin, client, q) || nameKey(client.phase ?? '').includes(q))
 }
 
 function renderList(
@@ -122,7 +119,7 @@ function table(parent: HTMLElement, plugin: PMPlugin, actions: PeopleActions, cl
 
     const name = row.createDiv('pmc-ptable-cell pmc-ptable-name')
     name.createDiv({ cls: 'pmc-ptable-title', text: client.name })
-    const sub = clientSubtitle(client.fm)
+    const sub = kindAndTown(client.fm)
     if (sub) name.createDiv({ cls: 'pmc-ptable-sub', text: sub })
 
     phaseMeter(row.createDiv('pmc-ptable-cell'), client.phase)

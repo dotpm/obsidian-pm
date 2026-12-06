@@ -8,20 +8,24 @@ import {
   type Frontmatter,
   formatDateShort,
   isCold,
+  nameKey,
   PHASES,
   phaseIndex,
   t,
   today
 } from '@dotpm/core'
-import { Avatar, SearchBox } from '@dotpm/ui'
+import { Avatar, bindOpen, safeAsync, SearchBox } from '@dotpm/ui'
+import { promptText } from '#ui/ModalFactory'
 import type { ContactEntry } from '../../../../people/PeopleIndex'
+import { createContact } from '../../../../people/peopleOps'
 import { DetachedLeaf } from '../../detachedLeaf'
 import { card, pageHeader } from '../shared'
 
 export interface PeopleActions {
   openClient: (path: string, inTab?: boolean) => void
   openContact: (path: string, inTab?: boolean) => void
-  /** The client's tasks, on the work page. */
+  openOrg: (path: string, inTab?: boolean) => void
+  /** A client's or org's tasks, on the work page. */
   openTasks: (path: string, inTab?: boolean) => void
   openNote: (path: string) => void
   openTask: (path: string) => void
@@ -66,9 +70,50 @@ export function isDecider(contact: ContactEntry): boolean {
   return asText(contact.fm.rol_beslissing) === 'Beslisser'
 }
 
-/** A client's kind and town, such as `DKO-academie · Eeklo`. */
-export function clientSubtitle(fm: Frontmatter): string {
-  return [asText(fm.klanttype), asText(fm.gemeente)].filter(Boolean).join(' · ')
+/** A client's or org's kind and town, such as `Kunstacademie · Eeklo` or `Bedrijf · Gent`. */
+export function kindAndTown(fm: Frontmatter): string {
+  return [asText(fm.klanttype) || asText(fm.orgtype), asText(fm.gemeente)].filter(Boolean).join(' · ')
+}
+
+/** Whether a client or org matches a list page's search: its name, any property, or anyone there. */
+export function matchesQuery(
+  plugin: PMPlugin,
+  entry: { path: string; name: string; fm: Frontmatter },
+  q: string
+): boolean {
+  const people = plugin.people.contactsOf(entry.path).map((c) => c.name)
+  return nameKey([entry.name, ...Object.values(entry.fm).map(asText), ...people].join(' ')).includes(q)
+}
+
+/** One person in a client's or org's People card: avatar, name, function, last contact. */
+export function personRow(parent: HTMLElement, actions: PeopleActions, person: ContactEntry): void {
+  const row = parent.createDiv('pmc-person pmc-person-compact')
+  bindOpen(row, (inTab) => actions.openContact(person.path, inTab))
+  new Avatar(row.createDiv('pmc-person-avatar')).setName(person.name)
+  const main = row.createDiv('pmc-person-main')
+  main.createDiv({ cls: 'pmc-person-name', text: person.name })
+  const job = asText(person.fm.functie)
+  if (job) main.createDiv({ cls: 'pmc-person-sub', text: job })
+  lastContactCell(row.createDiv('pmc-person-since'), person.lastContact)
+}
+
+/** "+ Contact" on a client or org page: asks a name, makes the contact there, and opens it. */
+export function addContactButton(bar: HTMLElement, ctx: PeopleContext, path: string, name: () => string): void {
+  const { plugin, actions } = ctx
+  bar.createEl('button', { cls: 'pmc-btn pmc-btn-primary', text: `+ ${t('people.contact')}` }).addEventListener(
+    'click',
+    safeAsync(async () => {
+      const contactName = await promptText(
+        plugin.app,
+        t('people.newContactAt', { client: name() }),
+        t('people.contactName')
+      )
+      if (!contactName) return
+      const contact = await createContact(plugin, contactName, path)
+      plugin.people.refresh()
+      actions.openContact(contact.path)
+    })
+  )
 }
 
 /** Seven small steps, filled up to the phase, then the phase's name. */
@@ -89,17 +134,18 @@ export function ownerAvatars(parent: HTMLElement, raw: unknown): void {
   for (const owner of asList(raw)) new Avatar(el).setName(displayName(owner)).setSize('sm')
 }
 
-/** "Role · Organisation", the organisation a link to its client page when it is one. */
+/** "Role · Organisation", the organisation a link to its client or org page when it is one. */
 export function roleAndOrg(parent: HTMLElement, contact: ContactEntry, actions: PeopleActions): void {
   const role = asText(contact.fm.functie)
   if (role) parent.createSpan({ text: role })
   if (role && contact.organisation) parent.createSpan({ text: ' · ' })
-  const clientPath = contact.clientPath
-  if (clientPath) {
+  const { clientPath, orgPath } = contact
+  if (clientPath || orgPath) {
     const link = parent.createEl('a', { cls: 'pmc-person-org', text: contact.organisation })
     link.addEventListener('click', (e) => {
       e.stopPropagation()
-      actions.openClient(clientPath)
+      if (clientPath) actions.openClient(clientPath)
+      else if (orgPath) actions.openOrg(orgPath)
     })
   } else if (contact.organisation) {
     parent.createSpan({ text: contact.organisation })

@@ -16,7 +16,9 @@ export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path:
   const page = detailLayout(parent, ctx, path, t('people.contact'), initial?.name, onBack)
   if (!page) return
   const { bar, title, text, subtitle, body, left, right } = page
-  const reach = text.createDiv('pmc-reach')
+  const row = text.createDiv('pmc-subtitle-row')
+  row.appendChild(subtitle)
+  const reach = row.createDiv('pmc-reach')
   const upcomingSlot = left.createDiv()
   const activitySlot = left.createDiv()
   page.finish()
@@ -31,12 +33,15 @@ export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path:
   })
   bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', () => {
     const me = target()
+    const contact = plugin.people.contact(path)
     const clientPath = me.clientPath
-    // Everyone at their school is offered, with this person already ticked.
-    const people: PersonTarget[] = clientPath
-      ? plugin.people.contactsOf(clientPath).map((c) => ({ path: c.path, label: c.name, clientPath, kind: 'contact' }))
+    const at = contact?.clientPath ?? contact?.orgPath
+    // Everyone at their school or org is offered, with this person already ticked.
+    const colleagues = at ? plugin.people.contactsOf(at) : []
+    const people: PersonTarget[] = colleagues.length
+      ? colleagues.map((c) => ({ path: c.path, label: c.name, clientPath, kind: 'contact' }))
       : [me]
-    const name = (clientPath && plugin.people.client(clientPath)?.name) || me.label
+    const name = (at && contact?.organisation) || me.label
     new MeetingModal(plugin.app, plugin, clientPath, people, [path], name).open()
   })
   bar
@@ -58,7 +63,8 @@ export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path:
       const link = reachHref(field.kind, value)
       if (!link) continue
       const a = reach.createEl('a', { cls: 'pmc-reach-link', href: link.href, attr: { 'aria-label': value } })
-      setIcon(a.createSpan('pmc-btn-icon-glyph'), field.key === 'linkedin' ? 'linkedin' : link.icon)
+      // Obsidian's icon set has no brand icons, so LinkedIn gets the plain link icon.
+      setIcon(a.createSpan('pmc-btn-icon-glyph'), link.icon)
       a.createSpan({ text: field.key === 'linkedin' ? 'LinkedIn' : value })
     }
 

@@ -487,8 +487,14 @@
    chrome of a full note tab: its header, the file name title and the properties. */
 .pmc-note-editor-host .view-header,
 .pmc-note-editor-host .inline-title,
-.pmc-note-editor-host .metadata-container {
+.pmc-note-editor-host .metadata-container,
+.pmc-note-editor-host .pp-image-buttons-row {
   display: none;
+}
+/* Obsidian shows the properties through a more specific rule that reads these. */
+.pmc-note-editor-host {
+  --metadata-display-editing: none;
+  --metadata-display-reading: none;
 }
 .pmc-note-editor-host .cm-sizer {
   padding-top: 16px;

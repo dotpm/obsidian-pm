@@ -11,6 +11,7 @@ import {
   latestDate,
   nameKey,
   normalizePhase,
+  ORG_FLAG,
   today
 } from '@dotpm/core'
 import type { VaultIndex } from '#store'
@@ -27,13 +28,24 @@ export interface ClientEntry {
   lastContact: string
 }
 
+/** An organisation we know people at but do not sell to: a sub-project of the follow-up project. */
+export interface OrgEntry {
+  path: string
+  name: string
+  fm: Frontmatter
+  /** The newest touch with the org or anyone there. */
+  lastContact: string
+}
+
 export interface ContactEntry {
   path: string
   name: string
   fm: Frontmatter
   /** The client `organisatie` points to, by link or by name. */
   clientPath: string | null
-  /** The organisation as shown: the client's name, or the text written. */
+  /** The org `organisatie` points to, when it is not a client. */
+  orgPath: string | null
+  /** The organisation as shown: the client's or org's name, or the text written. */
   organisation: string
   /** The newest of: the logged last contact, a meeting they attended, a daily note naming them, a task about them done. */
   lastContact: string
@@ -75,7 +87,7 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 }
 
 /**
- * Every client and contact in the vault, found by their flag wherever they live, with the
+ * Every client, org and contact in the vault, found by their flag wherever they live, with the
  * tasks, meetings and daily notes that touch them. Built from the metadata cache and the
  * task index on first use and again after a change that concerns it, and only reports a
  * change when something the People pages show changed, so typing in a note's body does not
@@ -84,10 +96,13 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 export class PeopleIndex {
   private clientList: ClientEntry[] = []
   private contactList: ContactEntry[] = []
+  private orgList: OrgEntry[] = []
   private clientByPath = new Map<string, ClientEntry>()
+  private orgByPath = new Map<string, OrgEntry>()
   private contactByPath = new Map<string, ContactEntry>()
-  private contactsByClient = new Map<string, ContactEntry[]>()
-  private tasksByClient = new Map<string, LinkedTask[]>()
+  /** People and tasks by the client or org they belong to. The two kinds never share a path. */
+  private contactsAt = new Map<string, ContactEntry[]>()
+  private tasksAt = new Map<string, LinkedTask[]>()
   private tasksByContact = new Map<string, LinkedTask[]>()
   private mentionsByPath = new Map<string, Mention[]>()
   private taskList: LinkedTask[] = []
@@ -134,6 +149,16 @@ export class PeopleIndex {
     return this.contactList
   }
 
+  orgs(): OrgEntry[] {
+    this.ensure()
+    return this.orgList
+  }
+
+  org(path: string): OrgEntry | null {
+    this.ensure()
+    return this.orgByPath.get(path) ?? null
+  }
+
   client(path: string): ClientEntry | null {
     this.ensure()
     return this.clientByPath.get(path) ?? null
@@ -144,15 +169,16 @@ export class PeopleIndex {
     return this.contactByPath.get(path) ?? null
   }
 
-  contactsOf(clientPath: string): ContactEntry[] {
+  /** Everyone at a client or org. */
+  contactsOf(path: string): ContactEntry[] {
     this.ensure()
-    return this.contactsByClient.get(clientPath) ?? []
+    return this.contactsAt.get(path) ?? []
   }
 
-  /** Tasks and meetings tied to a client, its people, or living in its project, soonest first. */
-  tasksOfClient(clientPath: string): LinkedTask[] {
+  /** Tasks and meetings tied to a client or org, its people, or living in its project, soonest first. */
+  tasksOf(path: string): LinkedTask[] {
     this.ensure()
-    return this.tasksByClient.get(clientPath) ?? []
+    return this.tasksAt.get(path) ?? []
   }
 
   tasksOfContact(contactPath: string): LinkedTask[] {
@@ -170,7 +196,13 @@ export class PeopleIndex {
   refresh(): void {
     this.build()
     if (!this.handlers.size) return
-    const signature = JSON.stringify([this.clientList, this.contactList, this.taskList, [...this.mentionsByPath]])
+    const signature = JSON.stringify([
+      this.clientList,
+      this.orgList,
+      this.contactList,
+      this.taskList,
+      [...this.mentionsByPath]
+    ])
     if (signature === this.signature) return
     this.signature = signature
     for (const handler of this.handlers) handler()
@@ -185,11 +217,12 @@ export class PeopleIndex {
     if (this.handlers.size) this.schedule()
   }
 
-  /** A note that is, or was, a client or contact, or a daily note that could name one. */
+  /** A note that is, or was, a client, org or contact, or a daily note that could name one. */
   private concerns(file: TFile): boolean {
-    if (this.clientByPath.has(file.path) || this.contactByPath.has(file.path)) return true
+    const { path } = file
+    if (this.clientByPath.has(path) || this.orgByPath.has(path) || this.contactByPath.has(path)) return true
     const fm = this.app.metadataCache.getFileCache(file)?.frontmatter
-    if (fm?.[CLIENT_FLAG] === true || fm?.[CONTACT_FLAG] === true) return true
+    if (fm?.[CLIENT_FLAG] === true || fm?.[ORG_FLAG] === true || fm?.[CONTACT_FLAG] === true) return true
     return file.path.startsWith(`${this.dailyFolder()}/`)
   }
 
@@ -209,57 +242,71 @@ export class PeopleIndex {
     this.dirty = false
     const { metadataCache, vault } = this.app
     const clients: ClientEntry[] = []
+    const orgs: OrgEntry[] = []
     const contactNotes: { path: string; name: string; fm: Frontmatter }[] = []
     for (const file of vault.getMarkdownFiles()) {
       const fm = metadataCache.getFileCache(file)?.frontmatter
       if (!fm) continue
+      const name = (): string => asText(fm.title) || file.basename
+      // A note flagged both ways is a client.
       if (fm[CLIENT_FLAG] === true) {
+        const phase = normalizePhase(fm.fase)
         clients.push({
           path: file.path,
-          name: asText(fm.title) || file.basename,
+          name: name(),
           fm,
           isProject: fm['pm-project'] === true,
-          phase: normalizePhase(fm.fase),
+          phase,
           lastContact: ''
         })
+      } else if (fm[ORG_FLAG] === true) {
+        orgs.push({ path: file.path, name: name(), fm, lastContact: '' })
       }
       if (fm[CONTACT_FLAG] === true) contactNotes.push({ path: file.path, name: file.basename, fm })
     }
     clients.sort((a, b) => a.name.localeCompare(b.name))
+    orgs.sort((a, b) => a.name.localeCompare(b.name))
     const clientByPath = new Map(clients.map((c) => [c.path, c]))
-    const clientByName = new Map<string, ClientEntry>()
-    for (const client of clients) {
-      clientByName.set(nameKey(client.name), client)
-      clientByName.set(nameKey(client.path.slice(client.path.lastIndexOf('/') + 1, -3)), client)
+    const orgByPath = new Map(orgs.map((o) => [o.path, o]))
+    // Clients go in last, so a client wins a name an org shares.
+    const pathByName = new Map<string, string>()
+    for (const entry of [...orgs, ...clients]) {
+      pathByName.set(nameKey(entry.name), entry.path)
+      pathByName.set(nameKey(entry.path.slice(entry.path.lastIndexOf('/') + 1, -3)), entry.path)
     }
     const contactPaths = new Set(contactNotes.map((c) => c.path))
 
-    /** A link, or a client's name: the path of the client or contact it means. */
+    /** A link, or a client's or org's name: the path of the client, org or contact it means. */
     const resolve = (raw: string, from: string): string | null => {
       const path = refToPath(this.app, raw, from)
-      if (path) return clientByPath.has(path) || contactPaths.has(path) ? path : null
-      return raw.startsWith('[[') ? null : (clientByName.get(nameKey(raw))?.path ?? null)
+      if (path) return clientByPath.has(path) || orgByPath.has(path) || contactPaths.has(path) ? path : null
+      return raw.startsWith('[[') ? null : (pathByName.get(nameKey(raw)) ?? null)
     }
 
     const contacts: ContactEntry[] = contactNotes.map(({ path, name, fm }) => {
       const raw = asText(Array.isArray(fm.organisatie) ? fm.organisatie[0] : fm.organisatie)
-      const clientPath = raw ? resolve(raw, path) : null
-      const client = clientPath ? (clientByPath.get(clientPath) ?? null) : null
+      const at = raw ? resolve(raw, path) : null
+      const client = at ? (clientByPath.get(at) ?? null) : null
+      const org = at ? (orgByPath.get(at) ?? null) : null
       return {
         path,
         name,
         fm,
         clientPath: client?.path ?? null,
-        organisation: client?.name ?? displayName(raw),
+        orgPath: org?.path ?? null,
+        organisation: client?.name ?? org?.name ?? displayName(raw),
         lastContact: asDate(fm.laatste_contact),
         next: null
       }
     })
     contacts.sort((a, b) => a.name.localeCompare(b.name))
-    const contactsByClient = new Map<string, ContactEntry[]>()
-    for (const contact of contacts) if (contact.clientPath) push(contactsByClient, contact.clientPath, contact)
+    const contactsAt = new Map<string, ContactEntry[]>()
+    for (const contact of contacts) {
+      const at = contact.clientPath ?? contact.orgPath
+      if (at) push(contactsAt, at, contact)
+    }
 
-    // Tasks: tied by their links, or by living in a client's project.
+    // Tasks: tied by their links, or by living in a client's or org's project.
     const now = today().toString()
     const linked: LinkedTask[] = []
     const completeByProject = new Map<string, Set<string>>()
@@ -275,8 +322,8 @@ export class PeopleIndex {
       const attendees = resolved('aanwezigen')
       const clientLinks = [...new Set([...resolved('klant'), ...attendees.filter((p) => clientByPath.has(p))])]
       const people = [...new Set([...resolved('contacten'), ...attendees])].filter((p) => contactPaths.has(p))
-      const inClient = !!ref.projectPath && clientByPath.has(ref.projectPath)
-      if (!clientLinks.length && !people.length && !inClient) continue
+      const home = ref.projectPath && (clientByPath.has(ref.projectPath) || orgByPath.has(ref.projectPath))
+      if (!clientLinks.length && !people.length && !home) continue
       let complete = ref.projectPath ? completeByProject.get(ref.projectPath) : undefined
       if (ref.projectPath && !complete) {
         const project = this.tasks.projectRef(ref.projectPath)
@@ -304,21 +351,23 @@ export class PeopleIndex {
     }
     linked.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'))
 
-    const contactClient = new Map(contacts.map((c) => [c.path, c.clientPath]))
+    const contactByPath = new Map(contacts.map((c) => [c.path, c]))
     const tasksByContact = new Map<string, LinkedTask[]>()
-    const tasksByClient = new Map<string, LinkedTask[]>()
+    const tasksAt = new Map<string, LinkedTask[]>()
     for (const task of linked) {
       for (const path of task.contactPaths) push(tasksByContact, path, task)
       const owners = new Set(task.clientPaths)
-      if (task.projectPath && clientByPath.has(task.projectPath)) owners.add(task.projectPath)
+      const home = task.projectPath
+      if (home && (clientByPath.has(home) || orgByPath.has(home))) owners.add(home)
       for (const path of task.contactPaths) {
-        const client = contactClient.get(path)
-        if (client) owners.add(client)
+        const contact = contactByPath.get(path)
+        const at = contact?.clientPath ?? contact?.orgPath
+        if (at) owners.add(at)
       }
-      for (const path of owners) push(tasksByClient, path, task)
+      for (const path of owners) push(tasksAt, path, task)
     }
 
-    // Daily notes naming a client or contact.
+    // Daily notes naming a client, org or contact.
     const mentions = new Map<string, Mention[]>()
     const daily = `${this.dailyFolder()}/`
     for (const [source, targets] of Object.entries(metadataCache.resolvedLinks)) {
@@ -326,7 +375,8 @@ export class PeopleIndex {
       const date = /(\d{4}-\d{2}-\d{2})\.md$/.exec(source)?.[1]
       if (!date) continue
       for (const target of Object.keys(targets)) {
-        if (clientByPath.has(target) || contactPaths.has(target)) push(mentions, target, { date, path: source })
+        const named = clientByPath.has(target) || orgByPath.has(target) || contactPaths.has(target)
+        if (named) push(mentions, target, { date, path: source })
       }
     }
     for (const list of mentions.values()) list.sort((a, b) => b.date.localeCompare(a.date))
@@ -348,20 +398,32 @@ export class PeopleIndex {
     for (const client of clients) {
       client.lastContact = latestDate([
         asDate(client.fm.laatste_contact),
-        ...(contactsByClient.get(client.path) ?? []).map((c) => c.lastContact),
-        ...(tasksByClient.get(client.path) ?? [])
+        ...(contactsAt.get(client.path) ?? []).map((c) => c.lastContact),
+        ...(tasksAt.get(client.path) ?? [])
           .filter((task) => task.happened && task.clientPaths.includes(client.path))
           .map((task) => task.date),
         ...mentionDates(client.path)
       ])
     }
 
+    for (const org of orgs) {
+      org.lastContact = latestDate([
+        asDate(org.fm.laatste_contact),
+        ...(contactsAt.get(org.path) ?? []).map((c) => c.lastContact),
+        // Org tasks live in its own project, so every meeting there counts; a client's project is its pipeline.
+        ...(tasksAt.get(org.path) ?? []).filter((task) => task.happened).map((task) => task.date),
+        ...mentionDates(org.path)
+      ])
+    }
+
     this.clientList = clients
     this.clientByPath = clientByPath
+    this.orgList = orgs
+    this.orgByPath = orgByPath
     this.contactList = contacts
-    this.contactByPath = new Map(contacts.map((c) => [c.path, c]))
-    this.contactsByClient = contactsByClient
-    this.tasksByClient = tasksByClient
+    this.contactByPath = contactByPath
+    this.contactsAt = contactsAt
+    this.tasksAt = tasksAt
     this.tasksByContact = tasksByContact
     this.mentionsByPath = mentions
     this.taskList = linked

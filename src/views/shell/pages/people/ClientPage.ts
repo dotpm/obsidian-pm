@@ -10,22 +10,22 @@ import {
   phaseIndex,
   t
 } from '@dotpm/core'
-import { Avatar, bindOpen, safeAsync } from '@dotpm/ui'
-import { promptText } from '#ui/ModalFactory'
+import { bindOpen, safeAsync } from '@dotpm/ui'
 import type { ClientEntry, ContactEntry } from '../../../../people/PeopleIndex'
 import { renderFieldGroups } from '../../../../people/fieldControls'
 import { LogContactModal, MeetingModal, type PersonTarget } from '../../../../people/PeopleModals'
-import { createContact, setField } from '../../../../people/peopleOps'
+import { setField } from '../../../../people/peopleOps'
 import { card } from '../shared'
 import { renderActivity, renderUpcoming } from './activityCards'
 import {
-  clientSubtitle,
+  addContactButton,
   detailLayout,
   drawAndFollow,
   isDecider,
-  lastContactCell,
+  kindAndTown,
   type PeopleActions,
   type PeopleContext,
+  personRow,
   phaseName
 } from './common'
 
@@ -67,28 +67,15 @@ export function renderClientPage(parent: HTMLElement, ctx: PeopleContext, path: 
     }
     new LogContactModal(plugin.app, plugin, [...contactTargets(), general]).open()
   })
-  bar.createEl('button', { cls: 'pmc-btn pmc-btn-primary', text: `+ ${t('people.contact')}` }).addEventListener(
-    'click',
-    safeAsync(async () => {
-      const contactName = await promptText(
-        plugin.app,
-        t('people.newContactAt', { client: name() }),
-        t('people.contactName')
-      )
-      if (!contactName) return
-      const contact = await createContact(plugin, contactName, path)
-      plugin.people.refresh()
-      actions.openContact(contact.path)
-    })
-  )
+  addContactButton(bar, ctx, path, name)
 
   drawAndFollow(ctx, body, () => {
     const client = plugin.people.client(path)
     if (!client) return
     title.setText(client.name)
-    subtitle.setText(clientSubtitle(client.fm))
+    subtitle.setText(kindAndTown(client.fm))
     const people = plugin.people.contactsOf(path)
-    const tasks = plugin.people.tasksOfClient(path)
+    const tasks = plugin.people.tasksOf(path)
     for (const slot of [pipelineSlot, peopleSlot, upcomingSlot, activitySlot, detailsSlot]) slot.empty()
     renderPipeline(pipelineSlot, plugin, client)
     renderPeople(peopleSlot, actions, client, people)
@@ -153,15 +140,6 @@ function renderPeople(parent: HTMLElement, actions: PeopleActions, client: Clien
     })
     if (!inRole.length) continue
     body.createDiv({ cls: 'pmc-label-head', text: role || t('people.noRole') })
-    for (const person of inRole) {
-      const row = body.createDiv('pmc-person pmc-person-compact')
-      bindOpen(row, (inTab) => actions.openContact(person.path, inTab))
-      new Avatar(row.createDiv('pmc-person-avatar')).setName(person.name)
-      const main = row.createDiv('pmc-person-main')
-      main.createDiv({ cls: 'pmc-person-name', text: person.name })
-      const job = asText(person.fm.functie)
-      if (job) main.createDiv({ cls: 'pmc-person-sub', text: job })
-      lastContactCell(row.createDiv('pmc-person-since'), person.lastContact)
-    }
+    for (const person of inRole) personRow(body, actions, person)
   }
 }
