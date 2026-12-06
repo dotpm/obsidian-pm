@@ -37,6 +37,7 @@ import {
   renderProjectChip
 } from '@dotpm/ui'
 import { openTaskModal } from '#ui/ModalFactory'
+import type { TaskPageHost } from './shell/taskPageHost'
 import { buildTaskContextMenu } from '#ui/TaskContextMenu'
 import { linkedRefs } from './linkedRefs'
 import type { SubView } from './SubView'
@@ -72,7 +73,8 @@ export class KanbanView implements SubView {
     private group: GroupState,
     private fields: ViewFields,
     /** Opens the Group popover from the strip that stands in for hidden columns. */
-    private onShowHidden: (anchor: HTMLElement) => void
+    private onShowHidden: (anchor: HTMLElement) => void,
+    private taskHost: TaskPageHost | null = null
   ) {}
 
   render(): void {
@@ -97,7 +99,7 @@ export class KanbanView implements SubView {
         column,
         fields: this.cardFields,
         cards: column.tasks.map((task) => this.buildCardData(task)),
-        onCardClick: (task) => this.openTask(task),
+        onCardClick: (task, inTab) => this.openTask(task, inTab),
         onCardContextMenu: (task, e) => this.openContextMenu(task, e),
         onCardDragStart: (task) => {
           this.dragTask = task
@@ -181,11 +183,13 @@ export class KanbanView implements SubView {
     return null
   }
 
-  private openTask(task: Task): void {
+  private openTask(task: Task, inTab = false): void {
     const owner = this.scope.projectOf(task.id)
     if (!owner) return
     openTaskModal(this.plugin, owner, {
       task,
+      inTab,
+      host: this.taskHost,
       onSave: async () => {
         await this.onRefresh()
       }
@@ -196,7 +200,12 @@ export class KanbanView implements SubView {
     const owner = this.scope.projectOf(task.id)
     if (!owner) return
     const menu = new Menu()
-    buildTaskContextMenu(menu, task, { plugin: this.plugin, project: owner, onRefresh: this.onRefresh })
+    buildTaskContextMenu(menu, task, {
+      plugin: this.plugin,
+      project: owner,
+      onRefresh: this.onRefresh,
+      taskHost: this.taskHost
+    })
     menu.showAtMouseEvent(e)
   }
 

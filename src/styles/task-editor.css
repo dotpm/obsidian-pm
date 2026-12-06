@@ -657,3 +657,11 @@ button.pm-icon-trigger {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -1px;
 }
+/* A value the calendar sets, shown in line with the editable ones but not clickable. */
+.pm-prop-readonly {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 3px;
+  color: var(--text-normal);
+  cursor: default;
+}

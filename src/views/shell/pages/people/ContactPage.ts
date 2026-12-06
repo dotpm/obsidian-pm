@@ -1,7 +1,13 @@
 import { setIcon } from 'obsidian'
 import { asText, CONTACT_FIELD_GROUPS, t } from '@dotpm/core'
 import { reachHref, renderFieldGroups } from '../../../../people/fieldControls'
-import { FollowUpModal, LogContactModal, MeetingModal, type PersonTarget } from '../../../../people/PeopleModals'
+import {
+  AddToMeetingModal,
+  FollowUpModal,
+  LogContactModal,
+  MeetingModal,
+  type PersonTarget
+} from '../../../../people/PeopleModals'
 import { card } from '../shared'
 import { renderActivity, renderUpcoming } from './activityCards'
 import { detailLayout, drawAndFollow, type PeopleContext, roleAndOrg } from './common'
@@ -28,9 +34,8 @@ export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path:
     const contact = plugin.people.contact(path)
     return { path, label: contact?.name ?? '', clientPath: contact?.clientPath ?? null, kind: 'contact' }
   }
-  bar.createEl('button', { cls: 'pmc-btn', text: `+ ${t('people.task.button')}` }).addEventListener('click', () => {
-    new FollowUpModal(plugin.app, plugin, target()).open()
-  })
+  const addTask = (): void => new FollowUpModal(plugin.app, plugin, target(), actions.openTask).open()
+  bar.createEl('button', { cls: 'pmc-btn', text: `+ ${t('people.task.button')}` }).addEventListener('click', addTask)
   bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', () => {
     const me = target()
     const contact = plugin.people.contact(path)
@@ -42,7 +47,10 @@ export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path:
       ? colleagues.map((c) => ({ path: c.path, label: c.name, clientPath, kind: 'contact' }))
       : [me]
     const name = (at && contact?.organisation) || me.label
-    new MeetingModal(plugin.app, plugin, clientPath, people, [path], name).open()
+    new MeetingModal(plugin.app, plugin, me, people, [path], name, actions.openTask).open()
+  })
+  bar.createEl('button', { cls: 'pmc-btn', text: t('people.addToMeeting.button') }).addEventListener('click', () => {
+    new AddToMeetingModal(plugin.app, plugin, path).open()
   })
   bar
     .createEl('button', { cls: 'pmc-btn pmc-btn-primary', text: t('people.log.button') })
@@ -70,13 +78,14 @@ export function renderContactPage(parent: HTMLElement, ctx: PeopleContext, path:
 
     const tasks = plugin.people.tasksOfContact(path)
     for (const slot of [upcomingSlot, activitySlot, detailsSlot]) slot.empty()
-    renderUpcoming(upcomingSlot, plugin, actions, tasks)
+    renderUpcoming(upcomingSlot, plugin, actions, tasks, contact.clientPath ?? contact.orgPath, addTask)
     renderActivity(
       activitySlot,
       plugin,
       actions,
       { logs: [{ path }], tasks, mentions: plugin.people.mentionsOf(path) },
-      ctx.alive
+      ctx.alive,
+      contact.clientPath ?? contact.orgPath
     )
     renderFieldGroups(card(detailsSlot, t('people.details')), plugin, path, contact.fm, CONTACT_FIELD_GROUPS)
   })

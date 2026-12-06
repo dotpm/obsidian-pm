@@ -13,6 +13,9 @@ import {
   makeTask,
   today,
   isTerminalStatus,
+  hasStatusRole,
+  type StatusRole,
+  TASK_TYPE_SPECS,
   sanitizeFileName,
   resolveProjectConfig,
   computeSchedule,
@@ -145,6 +148,8 @@ export class ProjectStore implements TaskSource {
    * fills it, or a 'full' save reads it back inline.
    */
   private hydratedBodies = new WeakSet<Task | Project>()
+  /** Edits to a task note's foreign properties, made by its next save. */
+  private foreignEdits = new WeakMap<Task, (frontmatter: Record<string, unknown>) => void>()
 
   /**
    * The one live Project per path, held as the loading promise so concurrent loads
@@ -691,11 +696,76 @@ export class ProjectStore implements TaskSource {
     }
 
     const oldTaskFolder = projectTaskFolder(this.app, currentPath)
-    this.markSelfWrite(currentPath)
-    this.markSelfWrite(target)
-    await this.app.fileManager.renameFile(file, target)
-    const notePath = await keepProjectStorageWithNote(this.app, currentPath, target, (p) => this.markSelfWrite(p))
-    await this.rekeyProject(currentPath, notePath, oldTaskFolder)
+    // Read before anything moves, while the parent links still resolve.
+    const children = this.projectsUnder(currentPath, own)
+
+    // A folder named after its note moves first, and the note is renamed inside it after.
+    // Renaming the note makes Obsidian rewrite the links to it, the parent link of every
+    // sub-project among them; moving the folder while that was under way pulled the
+    // sub-projects' notes from under it, and the rename failed.
+    let movedFolder = false
+    let notePath = currentPath
+    if (own && own.slice(own.lastIndexOf('/') + 1) === file.basename) {
+      const folderTarget = normalizePath(`${folderOf(own)}/${desiredBasename}`)
+      const folder = this.app.vault.getAbstractFileByPath(own)
+      if (folder instanceof TFolder && folderTarget !== own) {
+        this.markSelfWrite(own)
+        this.markSelfWrite(folderTarget)
+        await this.app.vault.rename(folder, folderTarget)
+        movedFolder = true
+        notePath = normalizePath(`${folderTarget}/${file.name}`)
+      }
+    }
+    const renamed = normalizePath(`${folderOf(notePath)}/${desiredBasename}.md`)
+    this.markSelfWrite(notePath)
+    this.markSelfWrite(renamed)
+    await this.app.fileManager.renameFile(file, renamed)
+    // Without a folder of its own the note keeps its task folder beside it.
+    const finalPath = movedFolder
+      ? renamed
+      : await keepProjectStorageWithNote(this.app, currentPath, renamed, (path) => this.markSelfWrite(path))
+    await this.rekeyProject(currentPath, finalPath, oldTaskFolder)
+    await this.repointMovedParents(children, currentPath, finalPath, movedFolder ? own : null)
+  }
+
+  /**
+   * Every project whose `parent` is this one, or a project in the folder this one owns: the
+   * sub-projects and theirs. Each with the parent its link names now.
+   */
+  private projectsUnder(projectPath: string, own: string | null): { child: string; parent: string }[] {
+    const found: { child: string; parent: string }[] = []
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter
+      if (fm?.[FRONTMATTER_KEY] !== true || !fm.parent) continue
+      const parent = resolveVaultLink(this.app, fm.parent, file.path)
+      if (parent && (parent === projectPath || (own && parent.startsWith(own + '/')))) {
+        found.push({ child: file.path, parent })
+      }
+    }
+    return found
+  }
+
+  /**
+   * A project's `parent` names a path, and the rename moved the folder the parents were in,
+   * so each link found before the move is written again to where its parent is now. A child
+   * that was inside the moved folder is found at its new place too.
+   */
+  private async repointMovedParents(
+    children: { child: string; parent: string }[],
+    oldPath: string,
+    newPath: string,
+    own: string | null
+  ): Promise<void> {
+    const newFolder = folderOf(newPath)
+    const moved = (path: string): string => {
+      if (path === oldPath) return newPath
+      if (own && newFolder && path.startsWith(own + '/')) return newFolder + path.slice(own.length)
+      return path
+    }
+    for (const { child, parent } of children) {
+      const to = moved(parent)
+      if (to !== parent) await this.repointProjectParent(moved(child), to)
+    }
   }
 
   private async doSaveProject(project: Project): Promise<void> {
@@ -810,6 +880,14 @@ export class ProjectStore implements TaskSource {
     }
   }
 
+  /** `foreign` with the edit queued for `task`'s next save made to it. The edit is used once. */
+  private withForeignEdits(task: Task, foreign: Record<string, unknown>): Record<string, unknown> {
+    const edit = this.foreignEdits.get(task)
+    this.foreignEdits.delete(task)
+    edit?.(foreign)
+    return foreign
+  }
+
   private async saveTaskFile(
     task: Task,
     project: Project,
@@ -828,7 +906,7 @@ export class ProjectStore implements TaskSource {
           this.markSelfWrite(filePath)
           const next = buildTaskFrontmatter(task, project, parentTask, this.refsFor(project, filePath, planned))
           await this.app.fileManager.processFrontMatter(existing, (fm: Record<string, unknown>) => {
-            const foreign = foreignFrontmatter(fm, TASK_FRONTMATTER_KEYS)
+            const foreign = this.withForeignEdits(task, foreignFrontmatter(fm, TASK_FRONTMATTER_KEYS))
             for (const k of Object.keys(fm)) Reflect.deleteProperty(fm, k)
             Object.assign(fm, next, foreign)
           })
@@ -858,7 +936,7 @@ export class ProjectStore implements TaskSource {
             parentTask,
             this.statusesFor(project),
             this.refsFor(project, filePath, planned),
-            foreignFrontmatter(frontmatter, TASK_FRONTMATTER_KEYS)
+            this.withForeignEdits(task, foreignFrontmatter(frontmatter, TASK_FRONTMATTER_KEYS))
           )
         })
       } else {
@@ -876,7 +954,7 @@ export class ProjectStore implements TaskSource {
           parentTask,
           this.statusesFor(project),
           this.refsFor(project, filePath, planned),
-          foreign
+          this.withForeignEdits(task, foreign)
         )
         this.markSelfWrite(filePath)
         await this.app.vault.create(filePath, content)
@@ -1014,8 +1092,13 @@ export class ProjectStore implements TaskSource {
   }
 
   async insertTask(project: Project, task: Task, parentId: string | null = null): Promise<void> {
-    if (!task.completed && isTerminalStatus(task.status, this.statusesFor(project))) {
+    const statuses = this.statusesFor(project)
+    if (!task.completed && isTerminalStatus(task.status, statuses)) {
       task.completed = today().toString()
+    }
+    if (hasStatusRole(task.status, statuses, 'done')) task.progress = 100
+    if (hasStatusRole(task.status, statuses, 'started') && !task.start && TASK_TYPE_SPECS[task.type].span) {
+      task.start = today().toString()
     }
     this.hydratedBodies.add(task)
     addTaskToTree(project.tasks, task, parentId)
@@ -1321,11 +1404,21 @@ export class ProjectStore implements TaskSource {
   /**
    * Stamp or clear `completed` when a status crosses the complete boundary, mutating
    * `patch` so it lands in the same save. An explicit `completed` in the patch wins.
+   * A task moved to a done status also goes to 100% progress, and one moved to a started
+   * status starts today, unless the same change sets those itself.
    */
   private stampCompletion(project: Project, task: Task, patch: Partial<Task>): void {
     if (patch.status === undefined) return
-    if (patch.completed !== undefined && patch.completed !== task.completed) return
     const statuses = this.statusesFor(project)
+    const enters = (role: StatusRole): boolean =>
+      hasStatusRole(patch.status ?? '', statuses, role) && !hasStatusRole(task.status, statuses, role)
+    if (enters('started') && TASK_TYPE_SPECS[task.type].span && (patch.start ?? task.start) === task.start) {
+      patch.start = today().toString()
+    }
+    if (enters('done') && (patch.progress ?? task.progress) === task.progress) {
+      patch.progress = 100
+    }
+    if (patch.completed !== undefined && patch.completed !== task.completed) return
     const wasComplete = isTerminalStatus(task.status, statuses)
     const nowComplete = isTerminalStatus(patch.status, statuses)
     if (nowComplete && !wasComplete) patch.completed = today().toString()
@@ -1352,8 +1445,14 @@ export class ProjectStore implements TaskSource {
     for (const id of taskIds) await this.scheduleAfterChange(project, id)
   }
 
-  async updateTask(project: Project, taskId: string, patch: Partial<Task>): Promise<void> {
+  async updateTask(
+    project: Project,
+    taskId: string,
+    patch: Partial<Task>,
+    editOther?: (frontmatter: Record<string, unknown>) => void
+  ): Promise<void> {
     const task = findTaskById(project, taskId)
+    if (task && editOther) this.foreignEdits.set(task, editOther)
     const oldTitle = task?.title
     if (task && patch.title !== undefined && patch.title !== oldTitle) {
       // The note the retitle would move onto is checked before the task changes, so a

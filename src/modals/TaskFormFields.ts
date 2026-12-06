@@ -1,8 +1,12 @@
+import { setTooltip } from 'obsidian'
 import type PMPlugin from '#main'
 import {
+  asText,
+  CALENDAR_ID_KEY,
+  formatDateShort,
+  MEETING_FIELDS,
   type Project,
   type Task,
-  type TaskType,
   type Recurrence,
   collectAllAssignees,
   collectAllTags,
@@ -15,6 +19,8 @@ import {
   relativeDue,
   asList,
   TASK_LINK_FIELDS,
+  asTaskType,
+  TASK_TYPE_SPECS,
   t
 } from '@dotpm/core'
 import {
@@ -47,7 +53,8 @@ export interface TaskFormFieldsContext {
 const typeOptions = (): SelectItem[] => [
   { id: 'task', label: t('taskForm.typeTask'), icon: 'square-check-big' },
   { id: 'subtask', label: t('taskForm.typeSubtask'), icon: 'git-branch' },
-  { id: 'milestone', label: t('taskForm.typeMilestone'), icon: 'diamond' }
+  { id: 'milestone', label: t('taskForm.typeMilestone'), icon: 'diamond' },
+  { id: 'meeting', label: t('taskForm.typeMeeting'), icon: 'calendar-days' }
 ]
 
 const repeatOptions = (): SelectItem[] => [
@@ -67,6 +74,11 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
   const { task, project, plugin, rerender, shownExtras } = ctx
   const { statuses, priorities, priorityIcons, customFields } = plugin.store.configFor(project)
   const grid = container.createDiv('pm-prop-grid')
+  // The note's own properties: who the task is about, and for a meeting where it came from.
+  const file = task.filePath ? plugin.app.vault.getFileByPath(task.filePath) : null
+  const fm = (file ? plugin.app.metadataCache.getFileCache(file)?.frontmatter : undefined) ?? {}
+  // A meeting pulled from the calendar, whose date, time and length the calendar decides.
+  const pulled = task.type === 'meeting' && !!fm[CALENDAR_ID_KEY]
 
   renderPropRow(
     grid,
@@ -78,12 +90,13 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
         value: task.type,
         options: typeOptions(),
         onChange: (id) => {
-          task.type = id as TaskType
-          if (id === 'milestone') {
+          task.type = asTaskType(id)
+          const spec = TASK_TYPE_SPECS[task.type]
+          if (!spec.span) {
             task.start = ''
             task.progress = 0
           }
-          if (id !== 'subtask') ctx.setParentId(null)
+          if (!spec.child) ctx.setParentId(null)
           rerender()
         }
       })
@@ -92,9 +105,9 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
     'shapes'
   )
 
-  // The parent picker shares the type row and shows only for subtasks; an empty cell holds
-  // the column otherwise, so switching type never reflows the grid.
-  if (task.type === 'subtask') {
+  // The parent picker shares the type row and shows only for subtasks and meetings; an empty
+  // cell holds the column otherwise, so switching type never reflows the grid.
+  if (TASK_TYPE_SPECS[task.type].child) {
     renderPropRow(
       grid,
       t('taskForm.parentTask'),
@@ -172,9 +185,13 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
 
   renderPropRow(
     grid,
-    task.type === 'milestone' ? t('taskForm.date') : t('taskForm.due'),
+    TASK_TYPE_SPECS[task.type].dated ? t('taskForm.date') : t('taskForm.due'),
     () => {
       const cell = createDiv('pm-prop-value')
+      if (pulled) {
+        readOnly(cell, task.due ? formatDateShort(task.due) : '')
+        return cell
+      }
       renderDateControl({
         container: cell,
         value: task.due,
@@ -192,7 +209,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
 
   // Start shares the dates row with Due. Milestones have no start, so an empty cell holds
   // the slot and Assignees still leads the next row.
-  if (task.type !== 'milestone') {
+  if (TASK_TYPE_SPECS[task.type].span) {
     renderPropRow(
       grid,
       t('taskForm.start'),
@@ -261,7 +278,7 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
     )
   }
 
-  if (task.type !== 'milestone') {
+  if (TASK_TYPE_SPECS[task.type].span) {
     renderPropRow(
       grid,
       t('taskForm.progress'),
@@ -434,10 +451,10 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
   // Who the task is about: the client and contacts it names, and who attends a meeting.
   // These live in the note's frontmatter only, so they show once the task has a file.
   const hidden: HiddenProperty[] = []
-  const file = task.filePath ? plugin.app.vault.getFileByPath(task.filePath) : null
-  const fm = (file ? plugin.app.metadataCache.getFileCache(file)?.frontmatter : undefined) ?? {}
+  // A meeting always shows who it is with, so they can be filled in straight away.
+  const always = task.type === 'meeting' ? ['klant', 'aanwezigen'] : []
   for (const field of file ? TASK_LINK_FIELDS : []) {
-    if (!asList(fm[field.key]).length && !shownExtras.has(field.key)) {
+    if (!asList(fm[field.key]).length && !shownExtras.has(field.key) && !always.includes(field.key)) {
       hidden.push({ id: field.key, label: t(field.label), icon: field.icon ?? 'link' })
       continue
     }
@@ -452,6 +469,22 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       field.icon
     )
     row.addClass('pm-prop-row--wide')
+  }
+  // When a meeting starts and how long it takes. The calendar sets them for a pulled one.
+  if (file && task.type === 'meeting') {
+    for (const field of MEETING_FIELDS) {
+      renderPropRow(
+        grid,
+        t(field.label),
+        () => {
+          const cell = createDiv('pm-prop-value')
+          if (pulled) readOnly(cell, asText(fm[field.key]))
+          else renderPropertyControl(plugin, file.path, fm, field, cell)
+          return cell
+        },
+        field.icon
+      )
+    }
   }
   if (!task.recurrence && !shownExtras.has('repeat')) {
     hidden.push({ id: 'repeat', label: t('taskForm.repeat'), icon: 'repeat' })
@@ -475,4 +508,10 @@ export function renderTaskFormFields(container: HTMLElement, ctx: TaskFormFields
       renderPropRow(cfGrid, cf.name, () => renderCustomFieldInput(cf, task, project, plugin, rerender))
     }
   }
+}
+
+/** A value shown, not edited, saying where it comes from. */
+function readOnly(cell: HTMLElement, text: string): void {
+  const span = cell.createSpan({ cls: 'pm-prop-readonly', text: text || '—' })
+  setTooltip(span, t('people.fromCalendar'))
 }

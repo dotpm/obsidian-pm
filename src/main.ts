@@ -65,6 +65,7 @@ import { migrateBoardCardConfig, migrateProjects, migrateProjectLayout, migrateT
 import { LocalApi } from './api/LocalApi'
 import { exportViewAsHtml } from './export/exportView'
 import { PeopleIndex } from './people/PeopleIndex'
+import { CalendarPull } from './people/calendarSync'
 import { generateToken, LocalApiServer } from './api/LocalApiServer'
 
 export default class PMPlugin extends Plugin {
@@ -77,6 +78,7 @@ export default class PMPlugin extends Plugin {
   router!: PMViewRouter
   /** Clients and contacts, for the People pages. */
   people!: PeopleIndex
+  calendar!: CalendarPull
   localApi!: LocalApiServer
   /** Leaves sent to the markdown editor for a note, which the swap leaves alone while they show it. */
   private markdownEscapes = new WeakMap<WorkspaceLeaf, string>()
@@ -115,6 +117,7 @@ export default class PMPlugin extends Plugin {
     // the index has caught up. Everything in it is safe to repeat.
     this.index.register(this, () => {
       void this.startupSweep()
+      this.calendar.settled()
     })
     this.store = new ProjectStore(this.app, () => this.settings, this.index)
     this.store.registerVaultSync(this)
@@ -124,6 +127,7 @@ export default class PMPlugin extends Plugin {
     this.router = new PMViewRouter(this)
     this.people = new PeopleIndex(this.app, this.index, () => this.settings)
     this.people.register(this)
+    this.calendar = new CalendarPull(this)
     const api = new LocalApi(this)
     this.register(api.attach())
     this.localApi = new LocalApiServer(
@@ -150,6 +154,7 @@ export default class PMPlugin extends Plugin {
         await this.openReleaseNotesAfterUpdate()
         this.index.build()
         await this.startupSweep()
+        this.calendar.start()
         await this.syncLocalApi()
       })
     )
@@ -160,6 +165,12 @@ export default class PMPlugin extends Plugin {
 
     this.addRibbonIcon('layout-dashboard', t('ribbon.openWorkspace'), async () => {
       await this.openWorkspace()
+    })
+
+    this.addCommand({
+      id: 'sync-calendar',
+      name: t('commands.syncCalendar'),
+      callback: safeAsync(() => this.calendar.run(true))
     })
 
     this.addCommand({
@@ -735,7 +746,7 @@ export default class PMPlugin extends Plugin {
    * Offers every project in the vault, loading only the one chosen. `autoSelectSingle`
    * skips a picker that would have exactly one entry.
    */
-  private pickProject(onChoose: (project: Project) => void, autoSelectSingle: boolean): void {
+  pickProject(onChoose: (project: Project) => void, autoSelectSingle: boolean): void {
     const refs = this.index.projectRefs()
     if (!refs.length) {
       this.showNotice(this.index.ready ? t('picker.noProjects') : t('picker.indexing'))

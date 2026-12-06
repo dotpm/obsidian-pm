@@ -1,6 +1,6 @@
 import type PMPlugin from '#main'
 import { formatDateLong, formatDateShort, projectProgress, t, today } from '@dotpm/core'
-import { safeAsync } from '@dotpm/ui'
+import { bindOpen, safeAsync } from '@dotpm/ui'
 import { projectListItems } from '../../ProjectListRenderer'
 import { card, dueTasks, pageHeader, projectCard, type PageActions } from './shared'
 
@@ -37,10 +37,7 @@ export function renderHomePage(parent: HTMLElement, plugin: PMPlugin, actions: P
     text.createDiv({ cls: 'pmc-row-title', text: task.title })
     const project = task.projectPath ? plugin.index.projectRef(task.projectPath) : null
     if (project) text.createDiv({ cls: 'pmc-row-meta', text: project.title })
-    row.addEventListener(
-      'click',
-      safeAsync(() => plugin.router.openTask({ filePath: task.path }))
-    )
+    bindOpen(row, (inTab) => actions.openTask(task.path, inTab))
   }
 
   // Active projects: unfinished first, then by how late they are.

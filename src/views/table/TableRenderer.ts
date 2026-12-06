@@ -1,3 +1,4 @@
+import { type App, setIcon } from 'obsidian'
 import type PMPlugin from '#main'
 import {
   type TaskQuery,
@@ -10,20 +11,30 @@ import {
   type StatusConfig,
   type FlatTask,
   type ViewFields,
+  type TableGrouping,
+  PHASES,
+  phaseIndex,
+  phaseName,
+  newestFirst,
+  formatDateShort,
   SORT_KEYS,
   columnWidth,
   tidyFields,
   viewFieldLabel,
   flattenTasks,
   findTaskById,
-  applyTaskFilterFlat,
+  filterTasksFlat,
   isQueryActive,
+  type Task,
+  type Project,
   t
 } from '@dotpm/core'
 import { personKeyer, type ProjectScope } from '#store'
-import { renderAddButton, childTreeGuides, compareTasks } from '@dotpm/ui'
+import { renderAddButton, childTreeGuides, compareTasks, safeAsync } from '@dotpm/ui'
 import { openTaskModal } from '#ui/ModalFactory'
+import type { TaskPageHost } from '../shell/taskPageHost'
 import { openAddTask } from '../addTask'
+import { toggleCollapsed } from '../collapse'
 import { renderTaskRow, updateSelectedRow, updateSelectAllCheckbox } from './TableRow'
 
 /** A display row plus what the tree connectors need to know about its siblings. */
@@ -33,6 +44,22 @@ export interface TableTreeRow extends FlatTask {
   isLastChild: boolean
 }
 
+/** The header of one project's rows in a grouped table. */
+export interface ProjectGroupRow {
+  group: true
+  path: string
+  title: string
+  /** Tasks in the group, folded or not. */
+  count: number
+  collapsed: boolean
+  /** What the order goes by, shown beside the name: a phase or a last contact. */
+  detail: string
+}
+
+type DisplayRow = TableTreeRow | ProjectGroupRow
+
+const isGroupRow = (row: DisplayRow): row is ProjectGroupRow => 'group' in row
+
 export interface TableState {
   sort: SortRule[]
   query: TaskQuery
@@ -41,8 +68,10 @@ export interface TableState {
   lastCheckedTaskId: string | null
   tableBody: HTMLElement | null
   wrapper: HTMLElement | null
-  /** Display list after filter/sort/collapse. Drives the virtual window and selection. */
+  /** The task rows shown, after filter, sort and collapse. Drives selection and the keys. */
   visibleRows: TableTreeRow[]
+  /** What the window paints: the task rows, with a header before each project's when grouped. */
+  displayRows: DisplayRow[]
   /** An estimate until the painted rows are measured. */
   rowHeight: number
   calibrating: boolean
@@ -72,8 +101,16 @@ export interface TableContext {
   onSelectionChange: () => void
   onBulkDelete: () => void
   onSortChange: () => void
+  /** How rows group, or null for one list. Folding a group edits it in place. */
+  grouping: TableGrouping | null
+  /** Which rows are folded on a page that shows matches with their family, worked out per fill. */
+  fold?: Folding | null
+  /** A group was folded or opened. */
+  onGroupingChange: () => void
   /** A column was resized, or dragged narrow enough to hide. */
   onFieldsChange: () => void
+  /** Where a task opened from the table goes, when the table is hosted. */
+  taskHost: TaskPageHost | null
 }
 
 /** A column dragged narrower than this hides instead. */
@@ -262,7 +299,8 @@ function fillTableBody(ctx: TableContext): void {
 
   let flat = flattenTasks(ctx.scope.tasks(), ctx.collapsedIds)
   const hasActiveFilter = isQueryActive(ctx.state.query)
-  flat = applyTaskFilterFlat(flat, ctx.state.query, ctx.scope.filterContext(personKeyer(ctx.plugin.app)))
+  const filtered = filterTasksFlat(flat, ctx.state.query, ctx.scope.filterContext(personKeyer(ctx.plugin.app)))
+  flat = filtered.rows
 
   const filteredIds = new Set(flat.map((f) => f.task.id))
 
@@ -300,13 +338,174 @@ function fillTableBody(ctx: TableContext): void {
   }
   addWithChildren(null, [])
 
-  // When filtering, show all matches regardless of collapsed parent.
-  ctx.state.visibleRows = hasActiveFilter ? sorted : sorted.filter((f) => f.visible)
+  // When filtering, show all matches regardless of collapsed parent. A filter that keeps
+  // each match's family folds the family the way the page says.
+  const family = hasActiveFilter && !!ctx.state.query.filter.family
+  const fold = family ? familyFolding(ctx, sorted, filtered.matched, filtered.above) : null
+  ctx.fold = fold
+  const shown = fold
+    ? sorted.filter((f) => !fold.hidden.has(f.task.id))
+    : hasActiveFilter
+      ? sorted
+      : sorted.filter((f) => f.visible)
+  if (ctx.grouping) {
+    const { tasks, display } = groupByProject(shown, ctx.grouping, ctx)
+    ctx.state.visibleRows = tasks
+    ctx.state.displayRows = display
+  } else {
+    ctx.state.visibleRows = shown
+    ctx.state.displayRows = shown
+  }
   ctx.state.renderWindow = () => renderWindowRows(ctx)
   // The data changed, so repaint even if the window bounds happen to match.
   ctx.state.windowStart = -1
   ctx.state.windowEnd = -1
   renderWindowRows(ctx)
+}
+
+/** What is folded on a page of matches with their family, and how to fold or open a row. */
+export interface Folding {
+  folded: ReadonlySet<string>
+  hidden: ReadonlySet<string>
+  toggle: (task: Task, project: Project) => void
+}
+
+/** Matches, such as meetings, opened on a page of matches. They start folded. */
+const OPEN_MATCHES_KEY = 'dotxpm-open-matches'
+let openMatchesCache: Set<string> | null = null
+
+/** The opened matches, read from storage once and kept; toggles write through. */
+function openMatches(app: App): Set<string> {
+  if (!openMatchesCache) {
+    const saved: unknown = app.loadLocalStorage(OPEN_MATCHES_KEY)
+    openMatchesCache = new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [])
+  }
+  return openMatchesCache
+}
+
+/**
+ * Folding on a page that shows matches with their family, such as Meetings. A match with
+ * tasks under it starts folded and opens on a click, remembered apart from its project's own
+ * table. The tasks above a match always stay open, so the match shows. Anything else folds
+ * as it does in its project.
+ */
+function familyFolding(
+  ctx: TableContext,
+  rows: TableTreeRow[],
+  matched: ReadonlySet<string>,
+  above: ReadonlySet<string>
+): Folding {
+  const { app } = ctx.plugin
+  const open = openMatches(app)
+  const folded = new Set<string>()
+  const hidden = new Set<string>()
+  // Tree order: a parent always comes before what is under it.
+  for (const { task, parentId } of rows) {
+    if (parentId !== null && (hidden.has(parentId) || folded.has(parentId))) hidden.add(task.id)
+    if (!task.subtasks.length || above.has(task.id)) continue
+    if (matched.has(task.id) ? !open.has(task.id) : ctx.collapsedIds.has(task.id)) folded.add(task.id)
+  }
+  return {
+    folded,
+    hidden,
+    toggle: (task, project) => {
+      if (matched.has(task.id)) {
+        if (open.has(task.id)) open.delete(task.id)
+        else open.add(task.id)
+        // Tasks deleted since are let go, so the list holds only what can still open.
+        for (const id of open) if (!ctx.plugin.index.task(id)) open.delete(id)
+        app.saveLocalStorage(OPEN_MATCHES_KEY, [...open])
+        fillTableBody(ctx)
+        return
+      }
+      toggleCollapsed(ctx.plugin.settings, project, task.id)
+      safeAsync(async () => {
+        await ctx.plugin.saveSettings()
+        await ctx.onRefresh()
+      })()
+    }
+  }
+}
+
+/**
+ * The rows split by the project each task is in, a header before each group, in the order
+ * the grouping asks for. A folded group keeps its header and drops its rows.
+ */
+function groupByProject(
+  rows: TableTreeRow[],
+  grouping: TableGrouping,
+  ctx: TableContext
+): { tasks: TableTreeRow[]; display: DisplayRow[] } {
+  const byProject = new Map<string, TableTreeRow[]>()
+  for (const row of rows) {
+    const path = ctx.scope.projectOf(row.task.id)?.filePath ?? ''
+    const list = byProject.get(path)
+    if (list) list.push(row)
+    else byProject.set(path, [row])
+  }
+  const folded = new Set(grouping.collapsed ?? [])
+  const groups = [...byProject.entries()].map(([path, list]) => ({ path, list, ...groupFacts(path, grouping, ctx) }))
+  groups.sort((a, b) => a.rank - b.rank || newestFirst(a.last, b.last) || a.title.localeCompare(b.title))
+  const tasks: TableTreeRow[] = []
+  const display: DisplayRow[] = []
+  for (const { path, list, title, detail } of groups) {
+    const collapsed = folded.has(path)
+    display.push({ group: true, path, title, count: list.length, collapsed, detail })
+    if (collapsed) continue
+    tasks.push(...list)
+    display.push(...list)
+  }
+  return { tasks, display }
+}
+
+/**
+ * A project's name, where the order puts it, and what to show for that. By pipeline, clients
+ * go by phase, then the ones on hold or lost, then everything else. By last contact, the
+ * most recent first and those never contacted last. Equal ranks go by name.
+ */
+function groupFacts(
+  path: string,
+  grouping: TableGrouping,
+  ctx: TableContext
+): { title: string; rank: number; last: string; detail: string } {
+  const title = ctx.plugin.index.projectRef(path)?.title ?? (path || t('common.project'))
+  const { people } = ctx.plugin
+  switch (grouping.order) {
+    case 'pipeline': {
+      const client = people.client(path)
+      if (!client) return { title, rank: PHASES.length + 2, last: '', detail: '' }
+      const at = phaseIndex(client.phase)
+      return { title, rank: at >= 0 ? at : PHASES.length + 1, last: '', detail: phaseName(client.phase ?? '') }
+    }
+    case 'contact': {
+      const last = people.client(path)?.lastContact ?? people.org(path)?.lastContact ?? ''
+      return { title, rank: 0, last, detail: last ? formatDateShort(last) : '' }
+    }
+    default:
+      return { title, rank: 0, last: '', detail: '' }
+  }
+}
+
+/** A project's header row: a chevron that folds it, its name, how many tasks, and the order's detail. */
+function renderGroupRow(tbody: HTMLElement, row: ProjectGroupRow, colCount: number, ctx: TableContext): void {
+  const tr = tbody.createEl('tr', { cls: `pm-table-group-row${row.collapsed ? ' is-collapsed' : ''}` })
+  const td = tr.createEl('td', { attr: { colspan: String(colCount) } })
+  const head = td.createDiv('pm-table-group-head')
+  setIcon(head.createSpan('pm-table-group-chevron'), row.collapsed ? 'chevron-right' : 'chevron-down')
+  head.createSpan({ cls: 'pm-table-group-title', text: row.title })
+  head.createSpan({ cls: 'pm-table-group-count', text: String(row.count) })
+  if (row.detail) head.createSpan({ cls: 'pm-table-group-detail', text: row.detail })
+  tr.addEventListener('click', () => {
+    const grouping = ctx.grouping
+    if (!grouping) return
+    const folded = new Set(grouping.collapsed ?? [])
+    if (folded.has(row.path)) folded.delete(row.path)
+    else folded.add(row.path)
+    if (folded.size) grouping.collapsed = [...folded]
+    else delete grouping.collapsed
+    ctx.onGroupingChange()
+    fillTableBody(ctx)
+  })
 }
 
 /**
@@ -325,7 +524,7 @@ export const ROW_HEIGHT_ESTIMATE = 36
 /** The [start, end) slice of visibleRows to render at the current scroll position. */
 function computeWindow(state: TableState): { start: number; end: number } {
   const wrapper = state.wrapper
-  if (!wrapper) return { start: 0, end: state.visibleRows.length }
+  if (!wrapper) return { start: 0, end: state.displayRows.length }
   const thead = wrapper.querySelector('thead')
   const headerHeight = thead instanceof HTMLElement ? thead.offsetHeight : 0
   const scrollTop = Math.max(0, wrapper.scrollTop - headerHeight)
@@ -334,7 +533,7 @@ function computeWindow(state: TableState): { start: number; end: number } {
   let start = Math.floor(scrollTop / state.rowHeight) - ROW_OVERSCAN
   if (start < 0) start = 0
   let end = Math.ceil((scrollTop + viewHeight) / state.rowHeight) + ROW_OVERSCAN
-  if (end > state.visibleRows.length) end = state.visibleRows.length
+  if (end > state.displayRows.length) end = state.displayRows.length
   return { start, end }
 }
 
@@ -344,7 +543,7 @@ function renderWindowRows(ctx: TableContext): void {
   const tbody = state.tableBody
   if (!tbody) return
 
-  const rows = state.visibleRows
+  const rows = state.displayRows
   const colCount = ctx.columns.length + 3
   const { start, end } = computeWindow(state)
   state.windowStart = start
@@ -353,7 +552,9 @@ function renderWindowRows(ctx: TableContext): void {
   tbody.empty()
   if (start > 0) spacerRow(tbody, colCount, start * state.rowHeight)
   for (let i = start; i < end; i++) {
-    renderTaskRow(tbody, rows[i], ctx)
+    const row = rows[i]
+    if (isGroupRow(row)) renderGroupRow(tbody, row, colCount, ctx)
+    else renderTaskRow(tbody, row, ctx)
   }
   if (end < rows.length) spacerRow(tbody, colCount, (rows.length - end) * state.rowHeight)
 
@@ -462,6 +663,7 @@ export function handleTableKeyDown(e: KeyboardEvent, ctx: TableContext): void {
       if (owner && task) {
         openTaskModal(ctx.plugin, owner, {
           task,
+          host: ctx.taskHost,
           onSave: async () => {
             await ctx.onRefresh()
           }

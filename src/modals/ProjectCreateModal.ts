@@ -35,9 +35,11 @@ export class ProjectCreateModal extends Modal {
 
   constructor(
     app: App,
-    private plugin: PMPlugin
+    private plugin: PMPlugin,
+    parentPath?: string
   ) {
     super(app)
+    if (parentPath) this.draft.parentPath = parentPath
   }
 
   onOpen(): void {

@@ -11,6 +11,7 @@ import {
   nameKey,
   PHASES,
   phaseIndex,
+  phaseName,
   t,
   today
 } from '@dotpm/core'
@@ -19,16 +20,20 @@ import { promptText } from '#ui/ModalFactory'
 import type { ContactEntry } from '../../../../people/PeopleIndex'
 import { createContact } from '../../../../people/peopleOps'
 import { DetachedLeaf } from '../../detachedLeaf'
-import { card, pageHeader } from '../shared'
+import { card, type CardLink, pageHeader } from '../shared'
 
 export interface PeopleActions {
   openClient: (path: string, inTab?: boolean) => void
   openContact: (path: string, inTab?: boolean) => void
   openOrg: (path: string, inTab?: boolean) => void
+  openContacts: () => void
   /** A client's or org's tasks, on the work page. */
   openTasks: (path: string, inTab?: boolean) => void
+  /** A client's or org's meetings: its tasks, filtered to type Meeting. */
+  openMeetings: (path: string, inTab?: boolean) => void
   openNote: (path: string) => void
-  openTask: (path: string) => void
+  /** A task's page in the shell, or its own tab on a middle click. */
+  openTask: (path: string, inTab?: boolean) => void
 }
 
 /** What a People page gets from the shell. */
@@ -38,6 +43,8 @@ export interface PeopleContext {
   /** Owns what the page registers, and is unloaded when the shell moves on. */
   component: Component
   alive: () => boolean
+  /** Draws the whole page again. */
+  redraw: () => void
 }
 
 /** Redraws when the people index changes, for as long as the page lives. */
@@ -59,11 +66,6 @@ function sinceLabel(iso: string): string {
 export function lastContactCell(parent: HTMLElement, iso: string): void {
   const cold = isCold(iso, today().toString())
   parent.createSpan({ cls: `pmc-since${cold ? ' is-cold' : ''}${iso ? '' : ' is-none'}`, text: sinceLabel(iso) })
-}
-
-/** A phase without its number: `2. Verdieping` reads `Verdieping`. */
-export function phaseName(phase: string): string {
-  return phase.replace(/^\d\.\s*/, '')
 }
 
 export function isDecider(contact: ContactEntry): boolean {
@@ -97,23 +99,27 @@ export function personRow(parent: HTMLElement, actions: PeopleActions, person: C
   lastContactCell(row.createDiv('pmc-person-since'), person.lastContact)
 }
 
-/** "+ Contact" on a client or org page: asks a name, makes the contact there, and opens it. */
-export function addContactButton(bar: HTMLElement, ctx: PeopleContext, path: string, name: () => string): void {
+/**
+ * The header links of a client's or org's People card: "+ Contact", which asks a name,
+ * makes the contact there and opens it, and the way to the Contacts page.
+ */
+export function peopleCardLinks(ctx: PeopleContext, path: string, name: string): CardLink[] {
   const { plugin, actions } = ctx
-  bar.createEl('button', { cls: 'pmc-btn pmc-btn-primary', text: `+ ${t('people.contact')}` }).addEventListener(
-    'click',
-    safeAsync(async () => {
-      const contactName = await promptText(
-        plugin.app,
-        t('people.newContactAt', { client: name() }),
-        t('people.contactName')
-      )
-      if (!contactName) return
-      const contact = await createContact(plugin, contactName, path)
-      plugin.people.refresh()
-      actions.openContact(contact.path)
-    })
-  )
+  const add = safeAsync(async () => {
+    const contactName = await promptText(
+      plugin.app,
+      t('people.newContactAt', { client: name }),
+      t('people.contactName')
+    )
+    if (!contactName) return
+    const contact = await createContact(plugin, contactName, path)
+    plugin.people.refresh()
+    actions.openContact(contact.path)
+  })
+  return [
+    { text: `+ ${t('people.contact')}`, onClick: add, action: true },
+    { text: t('shell.contacts'), onClick: actions.openContacts }
+  ]
 }
 
 /** Seven small steps, filled up to the phase, then the phase's name. */
@@ -139,6 +145,11 @@ export function roleAndOrg(parent: HTMLElement, contact: ContactEntry, actions: 
   const role = asText(contact.fm.functie)
   if (role) parent.createSpan({ text: role })
   if (role && contact.organisation) parent.createSpan({ text: ' · ' })
+  organisationLink(parent, contact, actions)
+}
+
+/** Where someone works: a link to its client or org page when it is one, else the name as written. */
+export function organisationLink(parent: HTMLElement, contact: ContactEntry, actions: PeopleActions): void {
   const { clientPath, orgPath } = contact
   if (clientPath || orgPath) {
     const link = parent.createEl('a', { cls: 'pmc-person-org', text: contact.organisation })
@@ -193,7 +204,10 @@ export function detailLayout(
   const body = parent.createDiv('pmc-page-body pmc-home pmc-detail')
   const file = plugin.app.vault.getFileByPath(path)
   if (!name || !file) {
-    body.createDiv({ cls: 'pmc-empty', text: t('people.missing') })
+    // A note made a moment ago is there before Obsidian has read its properties. The page
+    // waits for it and draws itself once the people index knows it.
+    body.createDiv({ cls: 'pmc-empty', text: file ? t('people.loading') : t('people.missing') })
+    if (file) followPeople(ctx, ctx.redraw)
     return null
   }
   const left = body.createDiv('pmc-col')
@@ -255,3 +269,5 @@ function isBusy(container: HTMLElement): boolean {
   const active = doc.activeElement
   return !!active && container.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
 }
+
+export { phaseName }

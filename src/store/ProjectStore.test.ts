@@ -333,6 +333,18 @@ describe('ProjectStore round-trip', () => {
     expect(reloaded?.parentPath).toBe('Projects/Platform/Platform.md')
   })
 
+  it('drops the parent link when a project goes back to the top level', async () => {
+    const { app, vault } = makeFakeApp({ liveMetadataCache: true })
+    const store = new ProjectStore(app as unknown as App, () => SETTINGS)
+    await store.createProject('Platform', 'Projects')
+    const child = await store.createProject('Billing', 'Work')
+    await store.updateProject(child, { parentPath: 'Projects/Platform/Platform.md' })
+    await store.updateProject(child, { parentPath: undefined })
+
+    const content = await vault.cachedRead(fileAt(app as unknown as App, child.filePath))
+    expect(content).not.toContain('parent:')
+  })
+
   it('writes a subtask added in the same save as a link, not as an id', async () => {
     const { store, app } = newStore()
     const project = await store.createProject('Links', 'Projects')
@@ -437,6 +449,75 @@ describe('ProjectStore completion date', () => {
     const task = await addNamed(store, project, 'Via modal')
     await store.updateTask(project, task.id, { ...task, status: 'done', completed: '' })
     expect(task.completed).toMatch(ISO_DATE)
+  })
+
+  it('sets progress to 100 when a task moves to Done, not to Cancelled', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Progress', 'Projects')
+    const done = await addNamed(store, project, 'Finish')
+    const dropped = await addNamed(store, project, 'Drop')
+    await store.updateTask(project, done.id, { ...done, status: 'done' })
+    await store.updateTask(project, dropped.id, { status: 'cancelled' })
+    expect(done.progress).toBe(100)
+    expect(dropped.progress).toBe(0)
+  })
+
+  it('starts a task today when it moves to In progress', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Starting', 'Projects')
+    const task = await addNamed(store, project, 'Begin')
+    await store.updateTask(project, task.id, { ...task, start: '2020-01-01' })
+    await store.updateTask(project, task.id, { ...task, status: 'in-progress' })
+    expect(task.start).toBe(today().toString())
+  })
+
+  it('acts on a status by its role, whatever its id', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Own palette', 'Projects')
+    project.config = {
+      statuses: [
+        { id: 'open', label: 'Open', color: '#8a94a0', icon: '', complete: false },
+        { id: 'busy', label: 'Busy', color: '#8b72be', icon: '', complete: false, role: 'started' },
+        { id: 'shipped', label: 'Shipped', color: '#79b58d', icon: '', complete: true, role: 'done' },
+        { id: 'done', label: 'Parked', color: '#767491', icon: '', complete: true, role: 'none' }
+      ]
+    }
+    const shipped = await addNamed(store, project, 'Ship')
+    const parked = await addNamed(store, project, 'Park')
+    await store.updateTask(project, shipped.id, { status: 'busy' })
+    expect(shipped.start).toBe(today().toString())
+    await store.updateTask(project, shipped.id, { status: 'shipped' })
+    await store.updateTask(project, parked.id, { status: 'done' })
+    expect(shipped.progress).toBe(100)
+    expect(parked.progress).toBe(0)
+  })
+
+  it('writes the note’s other properties in the same save as the task’s', async () => {
+    const { store, app } = newStore()
+    const project = await store.createProject('Pulled', 'Projects')
+    const task = await addNamed(store, project, 'Synced')
+    await store.updateTask(project, task.id, { due: '2030-02-03' }, (fm) => {
+      fm.gcal_id = 'event-1'
+    })
+    const content = await app.vault.cachedRead(fileAt(app, task.filePath ?? ''))
+    expect(content).toMatch(/^gcal_id: "?event-1"?$/m)
+    expect(content).toMatch(/^due: "?2030-02-03"?$/m)
+  })
+
+  it('keeps a start set in the same change as In progress', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Planned', 'Projects')
+    const task = await addNamed(store, project, 'Later')
+    await store.updateTask(project, task.id, { status: 'in-progress', start: '2030-05-01' })
+    expect(task.start).toBe('2030-05-01')
+  })
+
+  it('keeps a progress set in the same change as Done', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Partial', 'Projects')
+    const task = await addNamed(store, project, 'Mostly')
+    await store.updateTask(project, task.id, { status: 'done', progress: 80 })
+    expect(task.progress).toBe(80)
   })
 
   it('respects an explicit completion date in the patch over auto-stamping', async () => {
@@ -1647,6 +1728,25 @@ describe('ProjectStore project folders', () => {
     expect(content).toContain('title: "Beta"')
     expect(task.filePath).toBe('Projects/Beta/_tasks/card.md')
     expect(app.vault.getAbstractFileByPath('Projects/Beta/_tasks/card.md')).toBeInstanceOf(TFile)
+  })
+
+  it('renames a project that has a sub-project, which moves with its folder', async () => {
+    const { store, app } = syncedStore()
+    const parent = await store.createProject('Alpha', 'Projects')
+    const child = await store.createProject('Child', 'Projects/Alpha', { parentPath: parent.filePath })
+    await store.createProject('Grandchild', 'Projects/Alpha/Child', { parentPath: child.filePath })
+    await addNamed(store, parent, 'Card')
+    await addNamed(store, child, 'Sub card')
+
+    await store.updateProject(parent, { title: 'Beta' })
+    await flush()
+
+    expect(parent.filePath).toBe('Projects/Beta/Beta.md')
+    expect(app.vault.getAbstractFileByPath('Projects/Alpha')).toBeNull()
+    const childNote = await app.vault.cachedRead(fileAt(app, 'Projects/Beta/Child/Child.md'))
+    expect(childNote).toContain('parent: "[[Projects/Beta/Beta]]"')
+    const grandchildNote = await app.vault.cachedRead(fileAt(app, 'Projects/Beta/Child/Grandchild/Grandchild.md'))
+    expect(grandchildNote).toContain('parent: "[[Projects/Beta/Child/Child]]"')
   })
 
   describe('a project loaded from the metadata cache and then renamed', () => {

@@ -13,6 +13,7 @@ import {
 } from '@dotpm/core'
 import { safeAsync, CollapseToggle, ProjectRow, projectFieldLabel } from '@dotpm/ui'
 import { linkedRefs } from './linkedRefs'
+import { openProjectCreate } from '#ui/ModalFactory'
 
 const columns = (fields: ProjectListField[]): { label: string; cls?: string }[] => [
   { label: '' },
@@ -70,6 +71,10 @@ export function renderProjectTable(
   const header = columns(ctx.fields)
   for (const column of header) headRow.createEl('th', { text: column.label, cls: column.cls })
   const tbody = table.createEl('tbody')
+  // Shown only while a project is dragged: drop here to make it top-level again.
+  const rootZone = wrapper.createDiv({ cls: 'pm-project-root-drop', text: t('projectRow.dropTopLevel') })
+  wrapper.insertBefore(rootZone, table)
+  dropTarget(rootZone, ctx, () => null)
   for (const group of groups) {
     const collapsed = group.key !== null && collapsedGroups.has(group.key)
     if (group.key !== null) {
@@ -103,7 +108,7 @@ function renderRow(ctx: ProjectListContext, tbody: HTMLElement, row: ProjectList
   const { item } = row
   const ref = index.projectRef(item.path)
   if (!ref) return
-  new ProjectRow(tbody, {
+  const projectRow = new ProjectRow(tbody, {
     title: ref.title,
     icon: ref.icon,
     color: ref.color,
@@ -130,8 +135,84 @@ function renderRow(ctx: ProjectListContext, tbody: HTMLElement, row: ProjectList
     onMiddleClick: safeAsync(() => ctx.openProject(item.path, true)),
     onOpenOverview: safeAsync((inTab: boolean) => ctx.openOverview(item.path, inTab)),
     onContextMenu: (e) => openProjectContextMenu(ctx, ref, e),
-    onActions: (e) => openProjectContextMenu(ctx, ref, e)
+    onActions: (e) => openProjectContextMenu(ctx, ref, e),
+    onAddChild: () => openProjectCreate(ctx.plugin, item.path),
+    onRename: async (title) => {
+      const project = await ctx.plugin.store.loadProjectByPath(item.path)
+      if (project && title !== project.title) await ctx.plugin.store.updateProject(project, { title })
+      ctx.redraw()
+    }
   })
+  draggableProject(projectRow.el, ctx, item.path)
+  dropTarget(projectRow.el, ctx, () => item.path)
+}
+
+/** The project being dragged, while a drag is on, and the projects under it, which it cannot go into. */
+let dragged: string | null = null
+let draggedBelow = new Set<string>()
+
+function draggableProject(row: HTMLElement, ctx: ProjectListContext, path: string): void {
+  row.draggable = true
+  row.addEventListener('dragstart', (e) => {
+    dragged = path
+    draggedBelow = new Set(ctx.plugin.index.descendantRefs(path, true).map((ref) => ref.path))
+    e.dataTransfer?.setData('text/plain', path)
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+    // A tick later: the drop zone shows above the table and moves the rows, and Chromium
+    // drops a drag whose row moves while it is starting.
+    window.setTimeout(() => {
+      if (dragged !== path) return
+      row.addClass('is-dragging')
+      ctx.contentEl.addClass('pm-projects-dragging')
+    }, 0)
+  })
+  row.addEventListener('dragend', () => {
+    dragged = null
+    row.removeClass('is-dragging')
+    ctx.contentEl.removeClass('pm-projects-dragging')
+    for (const el of Array.from(ctx.contentEl.querySelectorAll('.is-drop-target'))) el.removeClass('is-drop-target')
+  })
+}
+
+/**
+ * Whether the dragged project can go under `parent`: not under itself or anything below it,
+ * and not where it already is. Null is the top level.
+ */
+function canDrop(ctx: ProjectListContext, parent: string | null): boolean {
+  if (!dragged || dragged === parent) return false
+  const { index } = ctx.plugin
+  if ((index.projectRef(dragged)?.parentPath ?? null) === parent) return false
+  return !parent || !draggedBelow.has(parent)
+}
+
+/** Takes a dropped project under the project `parent()` names, or to the top level when it names none. */
+function dropTarget(el: HTMLElement, ctx: ProjectListContext, parent: () => string | null): void {
+  el.addEventListener('dragover', (e) => {
+    if (!canDrop(ctx, parent())) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    el.addClass('is-drop-target')
+  })
+  el.addEventListener('dragleave', (e) => {
+    if (!(e.relatedTarget instanceof Node) || !el.contains(e.relatedTarget)) el.removeClass('is-drop-target')
+  })
+  el.addEventListener(
+    'drop',
+    safeAsync(async (e: DragEvent) => {
+      e.preventDefault()
+      el.removeClass('is-drop-target')
+      const to = parent()
+      const moving = dragged
+      if (!moving || !canDrop(ctx, to)) return
+      dragged = null
+      const project = await ctx.plugin.store.loadProjectByPath(moving)
+      if (!project) return
+      await ctx.plugin.store.updateProject(project, { parentPath: to ?? undefined })
+      // The new parent opens, so the project shows where it went.
+      if (to && ctx.plugin.settings.collapsedProjects.includes(to)) await ctx.plugin.toggleProjectCollapsed(to)
+      ctx.redraw()
+    })
+  )
 }
 
 function openProjectContextMenu(ctx: ProjectListContext, ref: ProjectRef, e: MouseEvent): void {

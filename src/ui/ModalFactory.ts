@@ -1,11 +1,13 @@
 import { type App, ButtonComponent, Modal } from 'obsidian'
 import type PMPlugin from '#main'
-import { type Project, type Task, flattenTasks, t } from '@dotpm/core'
+import { type Project, type Task, t } from '@dotpm/core'
 import type { ProjectRef } from '#store'
 import { TaskModal } from '#modals/TaskModal'
 import { PersonLookupModal, ProjectPickerModal, TaskPickerModal } from '#modals/PickerModals'
 import { ImportModal } from '#modals/ImportModal'
 import { ProjectCreateModal } from '#modals/ProjectCreateModal'
+import type { TaskPageHost } from '../views/shell/taskPageHost'
+import { loadTask } from '#store'
 
 export function confirmDialog(app: App, message: string, confirmLabel = t('common.delete')): Promise<boolean> {
   return new Promise((resolve) => {
@@ -212,9 +214,26 @@ export interface OpenTaskModalOpts {
   parentId?: string | null
   defaults?: Partial<Task>
   onSave: (task: Task) => void | Promise<void>
+  /** A middle click: the task in a new tab, whatever the editor setting says. */
+  inTab?: boolean
+  /** Where the click came from, when that shows tasks on a page of its own. */
+  host?: TaskPageHost | null
 }
 
 export function openTaskModal(plugin: PMPlugin, project: Project, opts: OpenTaskModalOpts): void {
+  // A task with a note opens in a new tab on a middle click, and on the shell's own task
+  // page when it is opened from a view the shell hosts. New tasks still start in the editor.
+  const filePath = opts.task?.filePath
+  if (filePath) {
+    if (opts.host && !opts.inTab) {
+      opts.host.openTaskPage(filePath)
+      return
+    }
+    if (opts.inTab) {
+      void plugin.router.openTask({ filePath })
+      return
+    }
+  }
   // A tab is addressed by path, so a task with no note of its own still needs the modal.
   const canOpenTab = !opts.task || Boolean(opts.task.filePath)
   if (plugin.settings.taskEditorSurface === 'tab' && canOpenTab) {
@@ -253,23 +272,33 @@ export function openTaskModal(plugin: PMPlugin, project: Project, opts: OpenTask
  * Opens the editor for a task addressed by its note, loading the project it belongs to.
  * What a link to a task leads to: the task, not the markdown behind it.
  */
-export async function openTaskByPath(plugin: PMPlugin, filePath: string, onSave?: () => void): Promise<void> {
+/** Opens a task by its note: on `host`'s page when there is one, else as the settings say. */
+export async function openTaskByPath(
+  plugin: PMPlugin,
+  filePath: string,
+  onSave?: () => void,
+  host?: TaskPageHost | null
+): Promise<void> {
+  if (host) {
+    host.openTaskPage(filePath)
+    return
+  }
   if (plugin.settings.taskEditorSurface === 'tab') {
     await plugin.router.openTask({ filePath })
     return
   }
-  const projectPath = plugin.index.projectPathForTask(filePath)
-  const project = projectPath ? await plugin.store.loadProjectByPath(projectPath) : null
-  const task = project ? (flattenTasks(project.tasks).find((f) => f.task.filePath === filePath)?.task ?? null) : null
-  if (!project || !task) {
+  const found = await loadTask(plugin, filePath)
+  if (!found) {
     await plugin.openAsMarkdown(filePath)
     return
   }
+  const { project, task } = found
   openTaskModal(plugin, project, { task, onSave: () => onSave?.() })
 }
 
-export function openProjectCreate(plugin: PMPlugin): void {
-  new ProjectCreateModal(plugin.app, plugin).open()
+/** The new-project dialog, with `parentPath` already picked when it is for a sub-project. */
+export function openProjectCreate(plugin: PMPlugin, parentPath?: string): void {
+  new ProjectCreateModal(plugin.app, plugin, parentPath).open()
 }
 
 export function openProjectPicker(

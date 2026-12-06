@@ -1,5 +1,5 @@
 import { Notice } from 'obsidian'
-import { type PriorityConfig, type StatusConfig, t } from '@dotpm/core'
+import { type PriorityConfig, type StatusConfig, STATUS_ROLES, roleOf, t } from '@dotpm/core'
 import { IconButton, renderIconControl } from '@dotpm/ui'
 
 /** On drop, moves the dragged item to this row's index. */
@@ -70,6 +70,26 @@ export function renderStatusDoneToggle(parent: HTMLElement, status: StatusConfig
   })
 }
 
+/** Picks the status's role, which the start-date, progress and calendar rules act on. */
+export function renderStatusRoleSelect(parent: HTMLElement, status: StatusConfig, onChanged: () => void): void {
+  const select = parent.createEl('select', { cls: 'dropdown pm-settings-status-role' })
+  select.title = t('palette.role.hint')
+  for (const role of ['none', ...STATUS_ROLES] as const) {
+    select.createEl('option', { value: role, text: t(`palette.role.${role}`) })
+  }
+  select.value = roleOf(status) ?? 'none'
+  select.addEventListener('change', () => {
+    status.role = STATUS_ROLES.find((role) => role === select.value) ?? 'none'
+    onChanged()
+  })
+}
+
+/** The per-status controls past the shared palette fields. */
+export function renderStatusExtras(parent: HTMLElement, status: StatusConfig, onChanged: () => void): void {
+  renderStatusRoleSelect(parent, status, onChanged)
+  renderStatusDoneToggle(parent, status, onChanged)
+}
+
 interface PaletteListEditorOpts<T extends PaletteEntry> {
   items: T[]
   /** Called after every mutation, so the owner can persist. */
@@ -125,7 +145,7 @@ export function renderStatusListEditor(container: HTMLElement, opts: StatusListE
     onChanged: opts.onChanged,
     onDeleted: opts.onDeleted,
     minOneMessage: t('settings.atLeastOneStatus'),
-    renderExtra: (row, status) => renderStatusDoneToggle(row, status, opts.onChanged)
+    renderExtra: (row, status) => renderStatusExtras(row, status, opts.onChanged)
   })
 }
 

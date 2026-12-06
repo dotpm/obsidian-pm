@@ -70,7 +70,13 @@ export interface TaskSource {
     sources: Map<string, TFile>,
     handling: 'move' | 'copy'
   ): Promise<number>
-  updateTask(project: Project, taskId: string, patch: Partial<Task>): Promise<void>
+  /** `editOther` changes the note's properties the task doesn't own, in the same write. */
+  updateTask(
+    project: Project,
+    taskId: string,
+    patch: Partial<Task>,
+    editOther?: (frontmatter: Record<string, unknown>) => void
+  ): Promise<void>
   updateTasks(
     project: Project,
     taskIds: string[],

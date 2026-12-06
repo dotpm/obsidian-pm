@@ -3,7 +3,9 @@ import {
   getStatusConfig,
   dueUrgency,
   formatDateLong,
+  hasStatusRole,
   isTerminalStatus,
+  TASK_TYPE_SPECS,
   stringifyCustomValue,
   type CustomFieldDef,
   type Project,
@@ -38,7 +40,12 @@ export function renderTaskRow(tbody: HTMLElement, flat: TableTreeRow, ctx: Table
   // One row belongs to one project, so ownership is resolved here and used throughout.
   const project = ctx.scope.projectOf(task.id)
   if (!project) return
-  const isDone = isTerminalStatus(task.status, ctx.scope.configOf(task.id).statuses)
+  // A finished task fades. A meeting that happened is still worth reading, so only a
+  // cancelled one does.
+  const { statuses } = ctx.scope.configOf(task.id)
+  const isDone =
+    isTerminalStatus(task.status, statuses) &&
+    (TASK_TYPE_SPECS[task.type].fadesWhenDone || hasStatusRole(task.status, statuses, 'cancelled'))
   const statusConfig = getStatusConfig(ctx.statuses, task.status)
 
   const { el: row } = new TaskRow(tbody, {
@@ -80,14 +87,17 @@ export function renderTaskRow(tbody: HTMLElement, flat: TableTreeRow, ctx: Table
     }
   })
 
+  const fold = ctx.fold
   new ExpandCell(row, {
     hasSubtasks: task.subtasks.length > 0,
-    collapsed: ctx.collapsedIds.has(task.id),
-    onToggle: safeAsync(async () => {
-      toggleCollapsed(ctx.plugin.settings, project, task.id)
-      await ctx.plugin.saveSettings()
-      await ctx.onRefresh()
-    })
+    collapsed: fold ? fold.folded.has(task.id) : ctx.collapsedIds.has(task.id),
+    onToggle: fold
+      ? () => fold.toggle(task, project)
+      : safeAsync(async () => {
+          toggleCollapsed(ctx.plugin.settings, project, task.id)
+          await ctx.plugin.saveSettings()
+          await ctx.onRefresh()
+        })
   })
 
   const customFields = ctx.scope.customFields()
@@ -162,7 +172,12 @@ export function renderTaskRow(tbody: HTMLElement, flat: TableTreeRow, ctx: Table
   new ActionsCell(row, {
     onClick: (e) => {
       const menu = new Menu()
-      buildTaskContextMenu(menu, task, { plugin: ctx.plugin, project, onRefresh: ctx.onRefresh })
+      buildTaskContextMenu(menu, task, {
+        plugin: ctx.plugin,
+        project,
+        onRefresh: ctx.onRefresh,
+        taskHost: ctx.taskHost
+      })
       menu.showAtMouseEvent(e)
     }
   })
@@ -175,9 +190,11 @@ function renderTitleCell(row: HTMLElement, flat: TableTreeRow, project: Project,
     treeGuides: ctx.showSubtreeConnections ? flat.guides : null,
     isLastChild: flat.isLastChild,
     showTagColors: ctx.plugin.settings.showTagColors,
-    onTitleClick: () => {
+    onTitleClick: (inTab) => {
       openTaskModal(ctx.plugin, project, {
         task,
+        inTab,
+        host: ctx.taskHost,
         onSave: async () => {
           await ctx.onRefresh()
         }

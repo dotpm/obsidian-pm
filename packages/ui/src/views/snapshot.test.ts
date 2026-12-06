@@ -179,7 +179,7 @@ describe('snapshot kanban grouping', () => {
     const host = document.body.createDiv()
     renderSnapshotKanban(host, model({ group: { field: 'type', columns: { type: { hidden: ['subtask'] } } } }))
     const columns = Array.from(host.querySelectorAll<HTMLElement>('.pm-kanban-col')).map((col) => col.dataset.column)
-    expect(columns).toEqual(['task', 'milestone'])
+    expect(columns).toEqual(['task', 'milestone', 'meeting'])
   })
 })
 

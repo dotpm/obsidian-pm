@@ -31,7 +31,8 @@ export interface KanbanColumnProps {
   /** What every card shows, in order. */
   fields: string[]
   cards: KanbanCardData[]
-  onCardClick: (task: Task) => void
+  /** `inTab` is a middle click. */
+  onCardClick: (task: Task, inTab: boolean) => void
   onCardContextMenu: (task: Task, e: MouseEvent) => void
   onCardDragStart: (task: Task) => void
   onCardDragEnd: () => void
@@ -86,7 +87,7 @@ export class KanbanColumn {
         loggedHours: card.loggedHours,
         overdue: card.overdue,
         showTagColors: card.showTagColors,
-        onClick: () => props.onCardClick(card.task),
+        onClick: (inTab) => props.onCardClick(card.task, inTab),
         onContextMenu: (e) => props.onCardContextMenu(card.task, e),
         onDragStart: () => props.onCardDragStart(card.task),
         onDragEnd: () => props.onCardDragEnd()

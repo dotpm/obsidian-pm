@@ -509,3 +509,134 @@
 .pmc-notes .pmc-btn-primary {
   margin-top: 12px;
 }
+.pmc-card-links {
+  display: flex;
+  gap: 14px;
+}
+/* Coming up rows change their date and status in place. */
+.pmc-row-time.is-editable {
+  cursor: pointer;
+  border-radius: var(--radius-s);
+}
+.pmc-row-time.is-editable:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.pmc-row > .pm-inline-edit {
+  flex: 0 0 auto;
+  width: 130px;
+  font-size: 12px;
+}
+.pmc-row-status {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: center;
+}
+
+/* ── Calendar: a month of meetings and milestones ── */
+.pmc-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--pmc-rule);
+  border-left: 1px solid var(--pmc-rule);
+}
+.pmc-cal-weekday {
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-right: 1px solid var(--pmc-rule);
+  border-bottom: 1px solid var(--pmc-rule);
+}
+.pmc-cal-day {
+  min-height: 104px;
+  padding: 4px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  border-right: 1px solid var(--pmc-rule);
+  border-bottom: 1px solid var(--pmc-rule);
+}
+.pmc-cal-day.is-other-month {
+  background: var(--background-secondary);
+}
+.pmc-cal-day.is-other-month .pmc-cal-date {
+  color: var(--text-faint);
+}
+.pmc-cal-date {
+  align-self: flex-end;
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.pmc-cal-day.is-today .pmc-cal-date {
+  background: var(--pmc-accent);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+.pmc-cal-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-left: 3px solid var(--pmc-cal-color, var(--pmc-accent));
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pmc-cal-entry:hover {
+  background: var(--background-modifier-active-hover);
+}
+.pmc-cal-entry.is-cancelled .pmc-cal-title {
+  text-decoration: line-through;
+  color: var(--text-faint);
+}
+.pmc-cal-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.pmc-cal-icon svg {
+  width: 12px;
+  height: 12px;
+}
+.pmc-cal-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.pmc-cal-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .pmc-cal-day {
+    min-height: 64px;
+    padding: 2px;
+  }
+  .pmc-cal-time,
+  .pmc-cal-icon {
+    display: none;
+  }
+}
+
+/* The clicked entry, and its task's editor under the grid. */
+.pmc-cal-entry.is-selected {
+  outline: 2px solid var(--pmc-cal-color, var(--pmc-accent));
+  outline-offset: -1px;
+}
+.pmc-cal-detail {
+  margin-top: 16px;
+  border: 1px solid var(--pmc-rule);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}

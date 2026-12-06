@@ -160,6 +160,18 @@
 .pmc-person-compact {
   grid-template-columns: 32px minmax(0, 1fr) auto;
 }
+/* The plain contacts list, with a column for where each person works. */
+.pmc-person-with-org {
+  grid-template-columns: 32px minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr) 56px 72px;
+}
+.pmc-person-organisation {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-muted);
+}
 .pmc-person-name {
   font-size: 14px;
   font-weight: 500;
@@ -208,12 +220,14 @@
   text-align: right;
 }
 @media (max-width: 760px) {
-  .pmc-person {
+  .pmc-person,
+  .pmc-person-with-org {
     grid-template-columns: 32px minmax(0, 1fr) auto;
   }
   .pmc-person-tags,
   .pmc-person-next,
-  .pmc-person-owner {
+  .pmc-person-owner,
+  .pmc-person-organisation {
     display: none;
   }
 }
@@ -341,4 +355,12 @@
 .pmc-modal-textarea textarea {
   width: 100%;
   min-height: 80px;
+}
+/* The reverse-order button beside the sort dropdown, lit while the order is reversed. */
+.pmc-btn-icon.is-active {
+  color: var(--pmc-accent);
+}
+.pmc-btn-icon svg {
+  width: 16px;
+  height: 16px;
 }

@@ -13,6 +13,8 @@ export const CLIENT_FLAG = 'pm-client'
 export const CONTACT_FLAG = 'pm-contact'
 /** Marks a note as an org: an organisation we know people at but do not sell to. Its project note. */
 export const ORG_FLAG = 'pm-org'
+/** The colour a new org's project gets, so orgs stand apart from clients and other projects. */
+export const ORG_COLOR = '#4f9a8f'
 
 /** The pipeline, one phase per meeting milestone of the vault's client pipeline. */
 export const PHASES = [
@@ -44,6 +46,8 @@ export type FieldKind =
   | 'text'
   | 'number'
   | 'date'
+  /** A time of day, `HH:MM`. */
+  | 'time'
   | 'url'
   | 'email'
   | 'phone'
@@ -146,6 +150,17 @@ export const TASK_LINK_FIELDS: FieldSpec[] = [
   { key: 'aanwezigen', label: 'people.field.aanwezigen', kind: 'contacts', icon: 'users-round' },
   { key: 'contacten', label: 'people.field.contacten', kind: 'contacts', icon: 'contact' }
 ]
+
+/**
+ * When a meeting starts and how long it takes, next to its date (`due`). A meeting pulled
+ * from the calendar also keeps the event's id and a fingerprint of what it took from it.
+ */
+export const MEETING_FIELDS: FieldSpec[] = [
+  { key: 'tijd', label: 'people.field.tijd', kind: 'time', icon: 'clock' },
+  { key: 'duur', label: 'people.field.duur', kind: 'number', icon: 'timer' }
+]
+export const CALENDAR_ID_KEY = 'gcal_id'
+export const CALENDAR_STAMP_KEY = 'gcal_stamp'
 
 /** The keys a new contact note starts with, in order, so its properties read like the old templates. */
 export const CONTACT_KEYS = CONTACT_FIELD_GROUPS.flatMap((group) => group.fields.map((field) => field.key)).filter(

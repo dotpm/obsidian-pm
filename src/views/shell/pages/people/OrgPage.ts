@@ -1,10 +1,9 @@
 import { ORG_FIELD_GROUPS, t } from '@dotpm/core'
-import { bindOpen } from '@dotpm/ui'
 import { renderFieldGroups } from '../../../../people/fieldControls'
 import { FollowUpModal, LogContactModal, MeetingModal, type PersonTarget } from '../../../../people/PeopleModals'
 import { card } from '../shared'
 import { renderActivity, renderUpcoming } from './activityCards'
-import { addContactButton, detailLayout, drawAndFollow, kindAndTown, type PeopleContext, personRow } from './common'
+import { detailLayout, drawAndFollow, kindAndTown, type PeopleContext, peopleCardLinks, personRow } from './common'
 
 /** One org: who we know there, what is coming up and what happened, its details, and its note. */
 export function renderOrgPage(parent: HTMLElement, ctx: PeopleContext, path: string, onBack: () => void): void {
@@ -24,20 +23,16 @@ export function renderOrgPage(parent: HTMLElement, ctx: PeopleContext, path: str
   const contactTargets = (): PersonTarget[] =>
     plugin.people.contactsOf(path).map((c) => ({ path: c.path, label: c.name, clientPath: null, kind: 'contact' }))
 
-  const tasks = bar.createEl('button', { cls: 'pmc-btn', text: t('people.tasks') })
-  bindOpen(tasks, (inTab) => actions.openTasks(path, inTab))
-  bar.createEl('button', { cls: 'pmc-btn', text: `+ ${t('people.task.button')}` }).addEventListener('click', () => {
-    new FollowUpModal(plugin.app, plugin, self(name())).open()
-  })
-  bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', () => {
-    new MeetingModal(plugin.app, plugin, null, contactTargets(), [], name()).open()
-  })
+  const addTask = (): void => new FollowUpModal(plugin.app, plugin, self(name()), actions.openTask).open()
+  bar.createEl('button', { cls: 'pmc-btn', text: `+ ${t('people.task.button')}` }).addEventListener('click', addTask)
+  const addMeeting = (): void =>
+    new MeetingModal(plugin.app, plugin, self(name()), contactTargets(), [], name(), actions.openTask).open()
+  bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', addMeeting)
   bar.createEl('button', { cls: 'pmc-btn', text: t('people.log.button') }).addEventListener('click', () => {
     // The org itself comes last, for a touch with nobody in particular.
     const general = self(t('people.log.general', { client: name() }))
     new LogContactModal(plugin.app, plugin, [...contactTargets(), general]).open()
   })
-  addContactButton(bar, ctx, path, name)
 
   drawAndFollow(ctx, body, () => {
     const org = plugin.people.org(path)
@@ -48,11 +43,12 @@ export function renderOrgPage(parent: HTMLElement, ctx: PeopleContext, path: str
     const linked = plugin.people.tasksOf(path)
     for (const slot of [peopleSlot, upcomingSlot, activitySlot, detailsSlot]) slot.empty()
 
-    const peopleCard = card(peopleSlot, `${t('people.peopleAt')} — ${people.length}`)
+    const links = peopleCardLinks(ctx, path, org.name)
+    const peopleCard = card(peopleSlot, `${t('people.peopleAt')} — ${people.length}`, links)
     if (!people.length) peopleCard.createDiv({ cls: 'pmc-empty', text: t('people.nobodyYet', { client: org.name }) })
     for (const person of people) personRow(peopleCard, actions, person)
 
-    renderUpcoming(upcomingSlot, plugin, actions, linked)
+    renderUpcoming(upcomingSlot, plugin, actions, linked, path, addTask)
     renderActivity(
       activitySlot,
       plugin,
@@ -62,7 +58,9 @@ export function renderOrgPage(parent: HTMLElement, ctx: PeopleContext, path: str
         tasks: linked,
         mentions: plugin.people.mentionsOf(path)
       },
-      ctx.alive
+      ctx.alive,
+      path,
+      addMeeting
     )
     renderFieldGroups(card(detailsSlot, t('people.details')), plugin, path, org.fm, ORG_FIELD_GROUPS)
   })

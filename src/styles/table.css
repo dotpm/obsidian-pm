@@ -528,3 +528,70 @@ button.pm-chip-rm {
 .pm-table-add-row td {
   padding: 8px 10px;
 }
+
+/* A project's header in a grouped table. Click it to fold the project's rows away. */
+.pm-table-group-row {
+  cursor: pointer;
+  background: var(--background-secondary);
+}
+.pm-table-group-row:hover {
+  background: var(--background-modifier-hover);
+}
+.pm-table-group-row > td {
+  padding: 6px 10px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.pm-table-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pm-table-group-chevron {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.pm-table-group-chevron svg {
+  width: 14px;
+  height: 14px;
+}
+.pm-table-group-title {
+  font-weight: 600;
+}
+.pm-table-group-count,
+.pm-table-group-detail {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.pm-table-group-detail::before {
+  content: '·';
+  margin-right: 8px;
+}
+
+/* Dragging projects onto each other in the project list. */
+.pm-project-row.is-dragging {
+  opacity: 0.4;
+}
+.pm-project-row.is-drop-target > td {
+  background: var(--background-modifier-hover);
+  box-shadow:
+    inset 0 -2px 0 var(--interactive-accent),
+    inset 0 2px 0 var(--interactive-accent);
+}
+.pm-project-root-drop {
+  display: none;
+  margin: 0 0 8px;
+  padding: 10px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  text-align: center;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+.pm-projects-dragging .pm-project-root-drop {
+  display: block;
+}
+.pm-project-root-drop.is-drop-target {
+  border-color: var(--interactive-accent);
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}

@@ -4,6 +4,7 @@ import type { ProjectScope } from '#store'
 import type { GanttCanvas, LabelSource } from '@dotpm/ui'
 import type { DragState } from './GanttDragHandler'
 import type { LinkState } from './GanttLinkHandler'
+import type { TaskPageHost } from '../shell/taskPageHost'
 
 export { renderGridLines, renderTodayLine, renderTimelineHeader } from '@dotpm/ui'
 export { renderTaskBar, renderMilestoneLabels, renderDependencyArrows } from './GanttTaskBarRenderer'
@@ -21,5 +22,7 @@ export interface RendererContext extends GanttCanvas {
   drag: DragState
   link: LinkState
   onRefresh: () => Promise<void>
+  /** Where a task opened from the timeline goes, when it is hosted. */
+  taskHost: TaskPageHost | null
   cleanupFns: (() => void)[]
 }

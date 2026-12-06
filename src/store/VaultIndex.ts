@@ -13,6 +13,9 @@ import {
   dedupePeople,
   locale,
   DEFAULT_PROJECT_COLOR,
+  asTaskType,
+  hydrateStatusList,
+  type TaskType,
   readColor,
   t
 } from '@dotpm/core'
@@ -35,10 +38,8 @@ export interface ProjectRef {
   parentPath: string | undefined
   /** The flag the note carries itself. A sub-project inherits its parent's; use `isArchived`. */
   archived: boolean
-  /** Status ids the project's own palette defines. Null inherits the global palette. */
-  ownStatusIds: string[] | null
-  /** Which of those its own palette marks complete. Null inherits the global palette. */
-  completeStatusIds: string[] | null
+  /** The statuses the project's own palette defines. Null inherits the global palette. */
+  ownStatuses: StatusConfig[] | null
   /** Days before a completed task is archived. Null inherits the global setting. */
   autoArchiveDays: number | null
 }
@@ -49,6 +50,7 @@ export interface TaskRef {
   projectId: string
   projectPath: string | null
   title: string
+  type: TaskType
   status: string
   priority: string
   start: string
@@ -82,10 +84,8 @@ function projectConfigOf(frontmatter: Record<string, unknown>): Record<string, u
   return config && typeof config === 'object' ? (config as Record<string, unknown>) : null
 }
 
-function ownStatusesOf(frontmatter: Record<string, unknown>): Partial<StatusConfig>[] | null {
-  const statuses = projectConfigOf(frontmatter)?.statuses
-  if (!Array.isArray(statuses) || statuses.length === 0) return null
-  return (statuses as Partial<StatusConfig>[]).filter((entry) => typeof entry?.id === 'string')
+function ownStatusesOf(frontmatter: Record<string, unknown>): StatusConfig[] | null {
+  return hydrateStatusList(projectConfigOf(frontmatter)?.statuses) ?? null
 }
 
 function ownAutoArchiveDays(frontmatter: Record<string, unknown>): number | null {
@@ -321,13 +321,25 @@ export class VaultIndex {
    * global one entry by entry rather than wholesale, so a status it does not redefine
    * keeps the global palette's complete flag, matching what the project's views resolve.
    */
+  /** The statuses a task in the project can be set to: its own palette, or the global one. */
+  paletteOf(ref: ProjectRef): StatusConfig[] {
+    return ref.ownStatuses ?? this.getSettings().statuses
+  }
+
+  /** The project's own statuses, then the global ones it doesn't define, which tasks may still carry. */
+  statusesOf(ref: ProjectRef): StatusConfig[] {
+    const global = this.getSettings().statuses
+    if (!ref.ownStatuses) return global
+    const own = new Set(ref.ownStatuses.map((s) => s.id))
+    return [...ref.ownStatuses, ...global.filter((s) => !own.has(s.id))]
+  }
+
   completeStatuses(ref: ProjectRef): Set<string> {
-    const global = this.getSettings()
-      .statuses.filter((s) => s.complete)
-      .map((s) => s.id)
-    if (!ref.completeStatusIds) return new Set(global)
-    const own = new Set(ref.ownStatusIds)
-    return new Set([...ref.completeStatusIds, ...global.filter((id) => !own.has(id))])
+    return new Set(
+      this.statusesOf(ref)
+        .filter((s) => s.complete)
+        .map((s) => s.id)
+    )
   }
 
   /** One task per id, archived ones left out, so counts match what the project's views show. */
@@ -485,8 +497,7 @@ export class VaultIndex {
       customFields: customFieldList(frontmatter.customFields),
       parentPath: resolveVaultLink(this.app, frontmatter.parent, path),
       archived: frontmatter.archived === true,
-      ownStatusIds: own ? own.map((entry) => entry.id as string) : null,
-      completeStatusIds: own ? own.filter((entry) => entry.complete === true).map((entry) => entry.id as string) : null,
+      ownStatuses: own,
       autoArchiveDays: ownAutoArchiveDays(frontmatter)
     }
     this.projects.set(path, ref)
@@ -502,6 +513,7 @@ export class VaultIndex {
       projectId,
       projectPath: this.resolveOwner(path, projectId),
       title: str(frontmatter.title, t('common.untitled')),
+      type: asTaskType(frontmatter.type),
       status: str(frontmatter.status, 'todo'),
       priority: str(frontmatter.priority, 'medium'),
       start: str(frontmatter.start),

@@ -30,3 +30,4 @@ export {
   projectTaskFolder,
   TASK_FOLDER_NAME
 } from './vaultFs'
+export { loadTask } from './taskLookup'

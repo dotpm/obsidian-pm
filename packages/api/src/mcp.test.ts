@@ -90,7 +90,7 @@ describe('createMcpHandler', () => {
       required: ['projectId', 'title'],
       properties: {
         progress: { type: 'integer', minimum: 0, maximum: 100 },
-        type: { enum: ['task', 'milestone', 'subtask'] },
+        type: { enum: ['task', 'milestone', 'subtask', 'meeting'] },
         due: { type: 'string', description: expect.stringContaining('YYYY-MM-DD') }
       }
     })

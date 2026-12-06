@@ -2,6 +2,7 @@ import {
   App,
   ButtonComponent,
   Component,
+  debounce,
   ExtraButtonComponent,
   Keymap,
   type KeymapEventHandler,
@@ -25,8 +26,8 @@ import {
 } from '@dotpm/core'
 import { TaskFileNameConflictError } from '#store'
 import { safeAsync, renderGlyph } from '@dotpm/ui'
-import { saveShortcutLabel } from '../utils'
 import { confirmDialog, openTaskByPath } from '#ui/ModalFactory'
+import type { TaskPageHost } from '../views/shell/taskPageHost'
 import { renderTaskFormFields } from './TaskFormFields'
 import { renderTimeTrackingPanel } from './TimeTrackingPanel'
 import { renderSubtasksPanel } from './SubtasksPanel'
@@ -38,6 +39,8 @@ export interface TaskEditorHost {
   close: () => void
   /** Keymap scope the save shortcut is registered on. */
   scope: Scope
+  /** Shows a linked task on a page of its own, when the editor sits on one. */
+  pages?: TaskPageHost
 }
 
 export class TaskEditor {
@@ -47,14 +50,26 @@ export class TaskEditor {
   private isNew: boolean
   private originalParentId: string | null
   private cancelled = false
-  private saved = false
-  private persistPromise: Promise<void> | null = null
   private noteSuggest: NoteLinkSuggest | null = null
   private descResizeObserver: ResizeObserver | null = null
   private shownExtras = new Set<string>()
   private saveKeyHandler: KeymapEventHandler | null = null
   private containerEl: HTMLElement | null = null
   private titleInput: HTMLTextAreaElement | null = null
+  private descArea: HTMLTextAreaElement | null = null
+  /** Saves a moment after the form last changed, unless a text field is being typed in. */
+  private saveSoon = debounce(
+    () => {
+      if (!this.closed && !this.isTyping()) safeAsync(() => this.saveNow())()
+    },
+    300,
+    true
+  )
+  private saving: Promise<void> | null = null
+  private closed = false
+  /** A title the store refused because another note has it. Left out of saves until it changes. */
+  private refusedTitle: string | null = null
+  private onTitleRefused: ((fileName: string) => void) | null = null
 
   constructor(
     private app: App,
@@ -96,6 +111,63 @@ export class TaskEditor {
     this.containerEl = container
     this.render()
     this.focusTitle()
+    // A task that exists saves itself as it changes: on any edit the form reports, and when
+    // focus leaves a field. Text waits until the cursor leaves it.
+    if (this.isNew) return
+    for (const type of ['input', 'change', 'click', 'focusout'] as const) {
+      container.addEventListener(type, () => this.saveSoon())
+    }
+  }
+
+  /** Whether the title or description is being typed in, which is saved on Enter or on leaving it. */
+  private isTyping(): boolean {
+    const active = this.containerEl?.ownerDocument.activeElement
+    return !!active && (active === this.titleInput || active === this.descArea)
+  }
+
+  /**
+   * Saves what changed since the last save. A title another note already has, or an empty
+   * one, waits. What the store adds on the way, such as a start or completion date, is
+   * taken into the editor, which redraws to show it.
+   */
+  private async saveNow(): Promise<void> {
+    while (this.saving) await this.saving
+    if (this.isNew || this.cancelled) return
+    const patch = this.changedFields()
+    if (!this.task.title.trim() || this.task.title === this.refusedTitle) delete patch.title
+    const moved = this.parentId !== this.originalParentId
+    const sent = new Set(Object.keys(patch))
+    if (!sent.size && !moved) return
+    const parentId = this.parentId
+    const run = async (): Promise<void> => {
+      try {
+        if (sent.size) await this.plugin.store.updateTask(this.project, this.task.id, patch)
+        if (moved) await this.plugin.store.moveTask(this.project, this.task.id, parentId)
+        await this.plugin.store.scheduleAfterChange(this.project, this.task.id)
+      } catch (err) {
+        if (!(err instanceof TaskFileNameConflictError)) throw err
+        this.refusedTitle = this.task.title
+        this.onTitleRefused?.(err.fileName)
+        return
+      }
+      const added = (Object.keys(patch) as (keyof Task)[]).filter((key) => !sent.has(key))
+      for (const key of Object.keys(patch) as (keyof Task)[]) {
+        Object.assign(this.original, { [key]: structuredClone(patch[key]) })
+        if (!sent.has(key)) Object.assign(this.task, { [key]: structuredClone(patch[key]) })
+      }
+      this.originalParentId = parentId
+      await this.onSave(this.task)
+      if (added.length && !this.closed && !this.isTyping()) this.render()
+    }
+    const settle = async (): Promise<void> => {
+      try {
+        await run()
+      } finally {
+        this.saving = null
+      }
+    }
+    this.saving = settle()
+    await this.saving
   }
 
   private focusTitle(): void {
@@ -108,19 +180,14 @@ export class TaskEditor {
   }
 
   handleClose(): void {
-    if (
-      this.plugin.settings.saveTaskOnClose &&
-      !this.isNew &&
-      !this.cancelled &&
-      !this.saved &&
-      this.task.title.trim()
-    ) {
-      const conflict = this.plugin.store.findTaskFileConflict(this.project, this.task)
-      if (conflict) {
-        new Notice(t('taskEditor.notSavedConflict', { name: conflict.fileName }))
-      } else {
-        void this.persistTask()
+    this.saveSoon.cancel()
+    this.closed = true
+    // Whatever was still being typed goes too. A task deleted or archived from here is left alone.
+    if (!this.isNew && !this.cancelled) {
+      if (this.task.title.trim() && this.plugin.store.findTaskFileConflict(this.project, this.task)) {
+        new Notice(t('taskEditor.notSavedConflict', { name: this.task.title }))
       }
+      safeAsync(() => this.saveNow())()
     }
     if (this.saveKeyHandler) {
       this.host.scope.unregister(this.saveKeyHandler)
@@ -131,20 +198,6 @@ export class TaskEditor {
     this.descResizeObserver?.disconnect()
     this.descResizeObserver = null
     this.containerEl?.empty()
-  }
-
-  private persistTask(): Promise<void> {
-    if (this.persistPromise) return this.persistPromise
-    const p = (async () => {
-      try {
-        await this.runPersist()
-      } catch (err) {
-        this.persistPromise = null
-        throw err
-      }
-    })()
-    this.persistPromise = p
-    return p
   }
 
   private async insertAttachments(
@@ -181,23 +234,16 @@ export class TaskEditor {
     return patch
   }
 
+  /** Makes a new task. One that exists saves itself through `saveNow`. */
   private async runPersist(): Promise<void> {
-    if (this.isNew) {
-      await this.plugin.store.insertTask(this.project, this.task, this.parentId)
-    } else {
-      const patch = this.changedFields()
-      const moved = this.parentId !== this.originalParentId
-      if (Object.keys(patch).length === 0 && !moved) return
-      await this.plugin.store.updateTask(this.project, this.task.id, patch)
-      if (moved) await this.plugin.store.moveTask(this.project, this.task.id, this.parentId)
-    }
+    await this.plugin.store.insertTask(this.project, this.task, this.parentId)
     await this.plugin.store.scheduleAfterChange(this.project, this.task.id)
     await this.onSave(this.task)
   }
 
   /**
    * Follows a link out of the editor. A modal closes first so it isn't left covering the note,
-   * and its edits are kept or dropped by the save-on-close setting; a link opened in a new tab
+   * saving its edits as closing does; a link opened in a new tab
    * leaves it open and the page it covers stays active, so the new tab opens in the background.
    */
   private async openNote(link: string, event?: MouseEvent): Promise<void> {
@@ -213,11 +259,10 @@ export class TaskEditor {
   /** A dependency leads to that task's editor, not to the markdown behind it. */
   private openLinkedTask(filePath: string): void {
     this.leave()
-    void openTaskByPath(this.plugin, filePath)
+    void openTaskByPath(this.plugin, filePath, undefined, this.host.pages)
   }
 
   private leave(): void {
-    this.saved = false
     this.cancelled = false
     this.host.close()
   }
@@ -234,8 +279,7 @@ export class TaskEditor {
             .onClick(
               // Moving the editor is not cancelling it, so the edits go with it.
               safeAsync(async () => {
-                await this.persistTask()
-                this.saved = true
+                await this.saveNow()
                 this.host.close()
                 await this.plugin.router.openTask({ filePath })
               })
@@ -247,7 +291,6 @@ export class TaskEditor {
           .setTitle(t('taskEditor.openAsNote'))
           .setIcon('file-text')
           .onClick(() => {
-            this.saved = false
             this.cancelled = false
             this.host.close()
             void this.plugin.openAsMarkdown(filePath)
@@ -340,10 +383,12 @@ export class TaskEditor {
       moreBtn.extraSettingsEl.addClass('pm-te-header-btn')
       moreBtn.onClick(() => this.openOverflowMenu(moreBtn.extraSettingsEl))
     }
+    // A new task is made with Create; closing drops it. One that exists saves itself.
+    const createBtn = this.isNew ? new ButtonComponent(header).setButtonText(t('people.create')).setCta() : null
     const closeBtn = new ExtraButtonComponent(header).setIcon('x').setTooltip(t('common.close'))
     closeBtn.extraSettingsEl.addClass('pm-te-header-btn')
     closeBtn.onClick(() => {
-      this.cancelled = true
+      this.cancelled = this.isNew
       this.host.close()
     })
 
@@ -374,13 +419,50 @@ export class TaskEditor {
       titleInput.focus()
       titleInput.select()
     }
+    this.onTitleRefused = (name) => showTitleError(t('taskEditor.titleConflict', { name }))
+    let creating = false
+    const create = async (): Promise<void> => {
+      if (creating) return
+      if (!this.task.title.trim()) {
+        titleInput.focus()
+        titleInput.classList.add('pm-input-error')
+        return
+      }
+      creating = true
+      try {
+        clearTitleError()
+        await this.runPersist()
+        this.host.close()
+      } catch (err) {
+        if (err instanceof TaskFileNameConflictError) {
+          showTitleError(t('taskEditor.titleConflict', { name: err.fileName }))
+          return
+        }
+        console.error('[PM]', err)
+        new Notice(t('common.somethingWentWrong'))
+      } finally {
+        creating = false
+      }
+    }
+    // Enter: a new task is made; one that exists is saved and the field let go.
+    const commit = (): void => {
+      if (this.isNew) {
+        void create()
+        return
+      }
+      ;(this.containerEl?.ownerDocument.activeElement as HTMLElement | null)?.blur()
+      safeAsync(() => this.saveNow())()
+    }
     titleInput.addEventListener('input', () => {
       this.task.title = titleInput.value
       clearTitleError()
       autosizeTitle()
     })
+    // Enter saves the task. A title has no line breaks, so Shift+Enter does nothing here.
     titleInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !Keymap.isModifier(e, this.plugin.settings.editorSaveModifier)) e.preventDefault()
+      if (e.key !== 'Enter' || e.isComposing) return
+      e.preventDefault()
+      if (!e.shiftKey) commit()
     })
     window.setTimeout(autosizeTitle, 0)
 
@@ -393,7 +475,11 @@ export class TaskEditor {
       setParentId: (id) => {
         this.parentId = id
       },
-      rerender: () => this.render(),
+      // A field that changes the task redraws the form, often from a menu outside it.
+      rerender: () => {
+        this.render()
+        this.saveSoon()
+      },
       shownExtras: this.shownExtras,
       openTask: (path) => this.openLinkedTask(path)
     })
@@ -403,6 +489,7 @@ export class TaskEditor {
 
     const descPreview = descSection.createDiv('pm-modal-desc-preview')
     const descArea = descSection.createEl('textarea', { cls: 'pm-modal-description' })
+    this.descArea = descArea
     descArea.placeholder = t('taskEditor.descriptionPlaceholder')
     descArea.value = this.task.description
 
@@ -547,6 +634,13 @@ export class TaskEditor {
       autoResize()
     })
     this.noteSuggest.attach(descSection)
+    // Enter saves, Shift+Enter starts a new line. Registered after the link suggestions,
+    // which take Enter first while they are open.
+    descArea.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.defaultPrevented) return
+      e.preventDefault()
+      commit()
+    })
 
     // Walk rendered text and markdown source in step, skipping source characters that
     // produced no output, so a caret in the preview lands past the syntax around it.
@@ -616,9 +710,9 @@ export class TaskEditor {
 
     renderTimeTrackingPanel(body, this.task)
 
-    const footer = contentEl.createDiv('pm-te-footer')
-
+    // The footer only holds where the note lives, so a new task has none.
     if (!this.isNew && this.task.filePath) {
+      const footer = contentEl.createDiv('pm-te-footer')
       const filePath = this.task.filePath
       const pathHint = footer.createSpan({ cls: 'pm-te-footer-path pm-te-copyable' })
       const fileIcon = pathHint.createSpan({ cls: 'pm-te-footer-icon' })
@@ -634,50 +728,10 @@ export class TaskEditor {
       )
     }
 
-    footer.createDiv('pm-footer-spacer')
-
-    new ButtonComponent(footer).setButtonText(t('common.cancel')).onClick(() => {
-      this.cancelled = true
-      this.host.close()
-    })
-
-    const modifier = this.plugin.settings.editorSaveModifier
-    const saveBtn = new ButtonComponent(footer)
-      .setButtonText(t(this.isNew ? 'taskEditor.create' : 'taskEditor.save', { shortcut: saveShortcutLabel(modifier) }))
-      .setCta()
-    let saving = false
-    const doSave = async () => {
-      if (saving) return
-      saving = true
-      try {
-        if (!this.task.title.trim()) {
-          titleInput.focus()
-          titleInput.classList.add('pm-input-error')
-          return
-        }
-        clearTitleError()
-        await this.persistTask()
-        this.saved = true
-        this.host.close()
-      } catch (err) {
-        if (err instanceof TaskFileNameConflictError) {
-          showTitleError(t('taskEditor.titleConflict', { name: err.fileName }))
-          return
-        }
-        console.error('[PM]', err)
-        new Notice(t('common.somethingWentWrong'))
-      } finally {
-        saving = false
-      }
-    }
-
-    saveBtn.onClick(() => {
-      void doSave()
-    })
-
+    createBtn?.onClick(safeAsync(create))
     if (this.saveKeyHandler) this.host.scope.unregister(this.saveKeyHandler)
-    this.saveKeyHandler = this.host.scope.register([modifier], 'Enter', () => {
-      void doSave()
+    this.saveKeyHandler = this.host.scope.register(['Mod'], 'Enter', () => {
+      commit()
       return false
     })
   }

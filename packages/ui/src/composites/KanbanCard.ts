@@ -1,4 +1,6 @@
 import { type Task, formatDateShort, t } from '@dotpm/core'
+import { renderTypeChip } from './typeChip'
+import { bindOpen } from '#dom'
 import { AvatarStack, type AvatarPerson } from '#primitives/AvatarStack'
 import { Chip } from '#primitives/Chip'
 import { ProgressBar } from '#primitives/ProgressBar'
@@ -27,7 +29,8 @@ export interface KanbanCardProps {
   loggedHours: number
   overdue: boolean
   showTagColors: boolean
-  onClick: () => void
+  /** `inTab` is a middle click. */
+  onClick: (inTab: boolean) => void
   onContextMenu: (e: MouseEvent) => void
   onDragStart: () => void
   onDragEnd: () => void
@@ -57,22 +60,7 @@ export class KanbanCard {
 
     const titleRow = body.createDiv('pm-kanban-card-title-row')
     titleRow.createSpan({ text: task.title, cls: 'pm-kanban-card-title' })
-    if (task.type === 'milestone') {
-      new Chip(titleRow)
-        .setLabel(t('chip.milestone'))
-        .setVariant('solid')
-        .setSize('sm')
-        .setColor('var(--color-purple)')
-        .setTooltip(t('taskForm.typeMilestone'))
-    }
-    if (task.type === 'subtask') {
-      new Chip(titleRow)
-        .setLabel(t('chip.subtask'))
-        .setVariant('solid')
-        .setSize('sm')
-        .setColor('var(--color-green)')
-        .setTooltip(t('taskForm.typeSubtask'))
-    }
+    renderTypeChip(titleRow, task.type)
     if (task.recurrence) {
       new Chip(titleRow)
         .setLabel(t('chip.recurring'))
@@ -124,7 +112,7 @@ export class KanbanCard {
       props.onDragEnd()
     })
 
-    card.addEventListener('click', () => props.onClick())
+    bindOpen(card, props.onClick)
     card.addEventListener('contextmenu', (e) => {
       e.preventDefault()
       props.onContextMenu(e)

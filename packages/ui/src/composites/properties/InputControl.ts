@@ -5,7 +5,7 @@ export interface InputControlOpts {
   container: HTMLElement
   value: string
   onChange: (value: string) => void
-  inputType?: 'text' | 'number' | 'date'
+  inputType?: 'text' | 'number' | 'date' | 'time'
   suffix?: string
   placeholder?: string
   number?: { min?: number; max?: number }

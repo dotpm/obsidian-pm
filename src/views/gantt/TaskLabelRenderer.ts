@@ -5,6 +5,7 @@ import { type StatusConfig, type Task, t, tn } from '@dotpm/core'
 import type { ProjectScope, TaskRef } from '#store'
 import { openTaskByPath, openTaskModal } from '#ui/ModalFactory'
 import { toggleCollapsed } from '../collapse'
+import type { TaskPageHost } from '../shell/taskPageHost'
 
 export interface LabelContext {
   plugin: PMPlugin
@@ -12,6 +13,7 @@ export interface LabelContext {
   statuses: StatusConfig[]
   collapsedIds: ReadonlySet<string>
   onRefresh: () => Promise<void>
+  taskHost: TaskPageHost | null
 }
 
 export function renderTaskLabel(
@@ -78,7 +80,7 @@ export function renderTaskLabel(
 
   const titleEl = el.createSpan({ text: task.title, cls: 'pm-gantt-label-title' })
   titleEl.addEventListener('click', () => {
-    openTaskModal(ctx.plugin, project, { task, onSave: () => ctx.onRefresh() })
+    openTaskModal(ctx.plugin, project, { task, host: ctx.taskHost, onSave: () => ctx.onRefresh() })
   })
 
   // With one project the rows are all its own; with several, each says where it belongs.
@@ -115,9 +117,14 @@ export function renderTaskLabel(
               .setIcon('link-2')
               .onClick(
                 safeAsync(() =>
-                  openTaskByPath(ctx.plugin, ref.path, () => {
-                    void ctx.onRefresh()
-                  })
+                  openTaskByPath(
+                    ctx.plugin,
+                    ref.path,
+                    () => {
+                      void ctx.onRefresh()
+                    },
+                    ctx.taskHost
+                  )
                 )
               )
           )

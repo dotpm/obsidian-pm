@@ -1,5 +1,14 @@
-import type { DueUrgency, Task, StatusConfig, PriorityConfig, TaskPriority, PriorityIconSet } from './types'
-import { HEX_COLOR, LOCAL_API_PORT_BASE, LOCAL_API_PORT_SPAN, PRIORITY_ICON_SETS } from './types'
+import type {
+  DueUrgency,
+  Task,
+  StatusConfig,
+  StatusRole,
+  StatusRule,
+  PriorityConfig,
+  TaskPriority,
+  PriorityIconSet
+} from './types'
+import { DEFAULT_STATUSES, HEX_COLOR, LOCAL_API_PORT_BASE, LOCAL_API_PORT_SPAN, PRIORITY_ICON_SETS } from './types'
 import { today, parsePlainDate } from './dates'
 import { locale } from './i18n'
 
@@ -63,9 +72,26 @@ export function localApiPortFor(vaultName: string): number {
   return LOCAL_API_PORT_BASE + (Math.abs(hash) % LOCAL_API_PORT_SPAN)
 }
 
-export function isTerminalStatus(status: string, statuses: StatusConfig[]): boolean {
+export function isTerminalStatus(status: string, statuses: StatusRule[]): boolean {
   const cfg = statuses.find((s) => s.id === status)
   return cfg ? cfg.complete : false
+}
+
+/** A status's role, or for one that sets none, the role of the default status it shares an id with. */
+export function roleOf(status: StatusRule): StatusRole | null {
+  const role = status.role ?? DEFAULT_STATUSES.find((s) => s.id === status.id)?.role
+  return role && role !== 'none' ? role : null
+}
+
+/** Whether `status` has `role` among `statuses`. */
+export function hasStatusRole(status: string, statuses: StatusRule[], role: StatusRole): boolean {
+  const cfg = statuses.find((s) => s.id === status)
+  return !!cfg && roleOf(cfg) === role
+}
+
+/** The first status with `role`, or null when none has it. */
+export function statusWithRole(statuses: StatusRule[], role: StatusRole): string | null {
+  return statuses.find((s) => roleOf(s) === role)?.id ?? null
 }
 
 export function getDefaultStatusId(statuses: StatusConfig[]): string {

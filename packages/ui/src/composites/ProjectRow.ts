@@ -9,6 +9,7 @@ import { bindOpen } from '../dom'
 import { renderDueChip, type DueUrgency } from './dueChip'
 import { renderGlyph } from './properties'
 import { renderTreeGuides } from './treeGuides'
+import { makeInlineEdit } from './cells/inlineEdit'
 
 export interface ProjectRowProps {
   title: string
@@ -40,9 +41,13 @@ export interface ProjectRowProps {
   onOpenOverview?: (inTab: boolean) => void
   onContextMenu: (e: MouseEvent) => void
   onActions: (e: MouseEvent) => void
+  /** Shows a pencil beside the name on hover, which edits the name in place. */
+  onRename?: (title: string) => Promise<void>
+  /** Shows a + beside the name on hover, for a new sub-project of this one. */
+  onAddChild?: () => void
 }
 
-const ROW_IGNORE_SELECTOR = 'button, .pm-chip--interactive, .pm-icon-btn, .pm-collapse-toggle'
+const ROW_IGNORE_SELECTOR = 'button, .pm-chip--interactive, .pm-icon-btn, .pm-collapse-toggle, .pm-inline-edit'
 
 export class ProjectRow {
   el: HTMLTableRowElement
@@ -66,7 +71,38 @@ export class ProjectRow {
     renderTreeGuides(title, props.treeGuides, props.isLastChild)
     const inner = title.createDiv('pm-table-title-inner')
     renderGlyph(inner.createSpan({ cls: 'pm-project-row-icon' }), { icon: props.icon, color: props.color })
-    inner.createSpan({ text: props.title, cls: 'pm-task-title-text' })
+    const name = inner.createSpan({ text: props.title, cls: 'pm-task-title-text' })
+    const { onRename } = props
+    if (onRename) {
+      new IconButton(inner)
+        .setIcon('pencil')
+        .setTooltip(t('projectRow.rename'))
+        .setRevealOnHover(true)
+        .onClick((e) => {
+          e.stopPropagation()
+          makeInlineEdit({
+            container: inner,
+            display: name,
+            inputType: 'text',
+            value: props.title,
+            onSave: async (title) => {
+              if (title) await onRename(title)
+              else name.setText(props.title)
+            }
+          })
+        })
+    }
+    const { onAddChild } = props
+    if (onAddChild) {
+      new IconButton(inner)
+        .setIcon('plus')
+        .setTooltip(t('projectRow.addSubProject'))
+        .setRevealOnHover(true)
+        .onClick((e) => {
+          e.stopPropagation()
+          onAddChild()
+        })
+    }
     if (props.archived) new Chip(inner).setLabel(t('common.archived')).setVariant('outline').setSize('sm')
 
     for (const field of props.fields) renderCell(this.el.createEl('td', { cls: 'pm-table-cell' }), field, props)

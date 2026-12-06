@@ -44,6 +44,7 @@ import {
   renderMilestoneLabels
 } from './GanttRenderer'
 import type { RendererContext } from './GanttRenderer'
+import type { TaskPageHost } from '../shell/taskPageHost'
 import { renderTaskLabel } from './TaskLabelRenderer'
 
 export class GanttView implements SubView {
@@ -81,7 +82,8 @@ export class GanttView implements SubView {
     private zoom: number,
     private nonWorkingDays: NonWorkingDays,
     /** Ctrl+scroll changed the zoom. */
-    private onZoom: (zoom: number) => void
+    private onZoom: (zoom: number) => void,
+    private taskHost: TaskPageHost | null = null
   ) {}
 
   /** Redraws at `zoom`, keeping the date at `clientX` (or the middle of the chart) where it was. */
@@ -309,7 +311,8 @@ export class GanttView implements SubView {
       scope: this.scope,
       statuses: this.scope.config.statuses,
       collapsedIds: this.collapsedIds,
-      onRefresh: this.onRefresh
+      onRefresh: this.onRefresh,
+      taskHost: this.taskHost
     }
     let rowIndex = 0
     const renderFlatList = (tasks: Task[], depth: number) => {
@@ -344,6 +347,7 @@ export class GanttView implements SubView {
       drag: this.drag,
       link: this.link,
       onRefresh: this.onRefresh,
+      taskHost: this.taskHost,
       cleanupFns: this.cleanupFns
     }
   }

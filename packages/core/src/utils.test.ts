@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { dedupePeople, displayName, dueUrgency, localApiPortFor, priorityIcon, readColor } from './utils'
+import {
+  dedupePeople,
+  displayName,
+  dueUrgency,
+  hasStatusRole,
+  localApiPortFor,
+  priorityIcon,
+  readColor,
+  roleOf,
+  statusWithRole
+} from './utils'
 import {
   makeTask,
   DEFAULT_PRIORITIES,
@@ -217,4 +227,29 @@ describe('readColor', () => {
       expect(readColor(raw)).toBeNull()
     }
   )
+})
+
+describe('status roles', () => {
+  const custom = [
+    { id: 'open', complete: false },
+    { id: 'busy', complete: false, role: 'started' as const },
+    { id: 'shipped', complete: true, role: 'done' as const },
+    { id: 'done', complete: true, role: 'none' as const }
+  ]
+
+  it('falls back to the default status with the same id when a status sets none', () => {
+    expect(roleOf({ id: 'in-progress', complete: false })).toBe('started')
+    expect(roleOf({ id: 'cancelled', complete: true })).toBe('cancelled')
+    expect(roleOf({ id: 'open', complete: false })).toBeNull()
+  })
+
+  it('lets a status opt out of the role its id would give it', () => {
+    expect(hasStatusRole('done', custom, 'done')).toBe(false)
+  })
+
+  it('finds a renamed status by its role', () => {
+    expect(hasStatusRole('shipped', custom, 'done')).toBe(true)
+    expect(statusWithRole(custom, 'started')).toBe('busy')
+    expect(statusWithRole(custom, 'cancelled')).toBeNull()
+  })
 })

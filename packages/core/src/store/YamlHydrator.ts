@@ -20,6 +20,8 @@ import type {
   ViewMode
 } from '../types'
 import {
+  asTaskType,
+  STATUS_ROLES,
   CUSTOM_FIELD_TYPES,
   DEFAULT_PALETTE_COLOR,
   DEFAULT_PROJECT_COLOR,
@@ -225,7 +227,7 @@ export function mapRawToTask(r: Record<string, unknown>, overrides?: Partial<Tas
     id: r.id as string,
     title: (r.title as string) ?? t('common.untitled'),
     description: (r.description as string) ?? '',
-    type: (r.type as string) === 'milestone' ? 'milestone' : (r.type as string) === 'subtask' ? 'subtask' : 'task',
+    type: asTaskType(r.type),
     status: (r.status as Task['status']) ?? 'todo',
     priority: (r.priority as Task['priority']) ?? 'medium',
     start: (r.start as string) ?? '',
@@ -346,7 +348,8 @@ function hydrateProjectConfig(raw: unknown): ProjectConfig | undefined {
   return Object.keys(config).length ? config : undefined
 }
 
-function hydrateStatusList(raw: unknown): StatusConfig[] | undefined {
+/** A status palette as a note writes it, leaving out entries with no id. Undefined when none is left. */
+export function hydrateStatusList(raw: unknown): StatusConfig[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const statuses: StatusConfig[] = []
   for (const entry of raw) {
@@ -358,7 +361,8 @@ function hydrateStatusList(raw: unknown): StatusConfig[] | undefined {
       label: typeof s.label === 'string' ? s.label : s.id,
       color: readColor(s.color) ?? DEFAULT_PALETTE_COLOR,
       icon: typeof s.icon === 'string' ? s.icon : '',
-      complete: s.complete === true
+      complete: s.complete === true,
+      ...(s.role === 'none' || STATUS_ROLES.some((role) => role === s.role) ? { role: s.role } : {})
     })
   }
   return statuses.length ? statuses : undefined

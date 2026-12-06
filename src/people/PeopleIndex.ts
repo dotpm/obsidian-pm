@@ -12,7 +12,8 @@ import {
   nameKey,
   normalizePhase,
   ORG_FLAG,
-  today
+  today,
+  CALENDAR_ID_KEY
 } from '@dotpm/core'
 import type { VaultIndex } from '#store'
 import { refToPath } from '#store/refs'
@@ -62,8 +63,14 @@ export interface LinkedTask {
   done: boolean
   /** When it happens. A meeting happens on its due date; its start is when preparing began. */
   date: string
+  /** The due date as written, which is the date a meeting is on. */
+  due: string
+  /** When a meeting starts, `HH:MM`, if it says. */
+  time: string
+  /** A meeting pulled from the calendar, whose date and time the calendar decides. */
+  pulled: boolean
   completed: string
-  /** A task with attendees, or any task in the meetings project. */
+  /** A task of type Meeting. */
   meeting: boolean
   /** Still to do: open, and not a meeting whose day has passed. */
   upcoming: boolean
@@ -310,7 +317,6 @@ export class PeopleIndex {
     const now = today().toString()
     const linked: LinkedTask[] = []
     const completeByProject = new Map<string, Set<string>>()
-    const meetingsPath = normalizePath(this.settings().meetingsProject.trim())
     for (const ref of this.tasks.allTaskRefs()) {
       if (ref.archived) continue
       const file = vault.getFileByPath(ref.path)
@@ -330,7 +336,7 @@ export class PeopleIndex {
         complete = project ? this.tasks.completeStatuses(project) : new Set()
         completeByProject.set(ref.projectPath, complete)
       }
-      const meeting = asList(fm.aanwezigen).length > 0 || (!!meetingsPath && ref.projectPath === meetingsPath)
+      const meeting = ref.type === 'meeting'
       const date = meeting ? ref.due : ref.due || ref.start
       const done = !!complete?.has(ref.status) || !!ref.completed
       linked.push({
@@ -340,6 +346,9 @@ export class PeopleIndex {
         status: ref.status,
         done,
         date,
+        due: ref.due,
+        time: meeting ? asText(fm.tijd) : '',
+        pulled: !!fm[CALENDAR_ID_KEY],
         completed: ref.completed,
         meeting,
         upcoming: !done && !(meeting && date && date < now),
@@ -406,13 +415,14 @@ export class PeopleIndex {
       ])
     }
 
+    // An org's last contact is only real contact: the last touch logged with the org or anyone
+    // there, or the last meeting that happened, in its project or with its people. Daily notes
+    // naming it and tasks ticked off are work about it, not contact.
     for (const org of orgs) {
       org.lastContact = latestDate([
         asDate(org.fm.laatste_contact),
-        ...(contactsAt.get(org.path) ?? []).map((c) => c.lastContact),
-        // Org tasks live in its own project, so every meeting there counts; a client's project is its pipeline.
-        ...(tasksAt.get(org.path) ?? []).filter((task) => task.happened).map((task) => task.date),
-        ...mentionDates(org.path)
+        ...(contactsAt.get(org.path) ?? []).map((c) => asDate(c.fm.laatste_contact)),
+        ...(tasksAt.get(org.path) ?? []).filter((task) => task.happened).map((task) => task.date)
       ])
     }
 

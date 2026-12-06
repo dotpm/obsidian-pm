@@ -10,21 +10,21 @@ import {
   phaseIndex,
   t
 } from '@dotpm/core'
-import { bindOpen, safeAsync } from '@dotpm/ui'
+import { safeAsync } from '@dotpm/ui'
 import type { ClientEntry, ContactEntry } from '../../../../people/PeopleIndex'
 import { renderFieldGroups } from '../../../../people/fieldControls'
-import { LogContactModal, MeetingModal, type PersonTarget } from '../../../../people/PeopleModals'
+import { FollowUpModal, LogContactModal, MeetingModal, type PersonTarget } from '../../../../people/PeopleModals'
 import { setField } from '../../../../people/peopleOps'
-import { card } from '../shared'
+import { card, type CardLink } from '../shared'
 import { renderActivity, renderUpcoming } from './activityCards'
 import {
-  addContactButton,
   detailLayout,
   drawAndFollow,
   isDecider,
   kindAndTown,
   type PeopleActions,
   type PeopleContext,
+  peopleCardLinks,
   personRow,
   phaseName
 } from './common'
@@ -40,23 +40,25 @@ export function renderClientPage(parent: HTMLElement, ctx: PeopleContext, path: 
   if (!page) return
   const { bar, title, subtitle, body, left, right } = page
   const pipelineSlot = left.createDiv()
-  const peopleSlot = left.createDiv()
   const upcomingSlot = left.createDiv()
   const activitySlot = left.createDiv()
   page.finish()
   const detailsSlot = right.createDiv()
+  const peopleSlot = right.createDiv()
 
   const name = (): string => plugin.people.client(path)?.name ?? ''
   const contactTargets = (): PersonTarget[] =>
     plugin.people.contactsOf(path).map((c) => ({ path: c.path, label: c.name, clientPath: path, kind: 'contact' }))
 
-  if (initial?.isProject) {
-    const tasks = bar.createEl('button', { cls: 'pmc-btn', text: t('people.tasks') })
-    bindOpen(tasks, (inTab) => actions.openTasks(path, inTab))
+  const self = (): PersonTarget => ({ path, label: name(), clientPath: path, kind: 'client' })
+  const addTask = (): void => {
+    new FollowUpModal(plugin.app, plugin, self(), actions.openTask).open()
   }
-  bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', () => {
-    new MeetingModal(plugin.app, plugin, path, contactTargets(), [], name()).open()
-  })
+  bar.createEl('button', { cls: 'pmc-btn', text: `+ ${t('people.task.button')}` }).addEventListener('click', addTask)
+  const addMeeting = (): void => {
+    new MeetingModal(plugin.app, plugin, self(), contactTargets(), [], name(), actions.openTask).open()
+  }
+  bar.createEl('button', { cls: 'pmc-btn', text: t('people.meeting.button') }).addEventListener('click', addMeeting)
   bar.createEl('button', { cls: 'pmc-btn', text: t('people.log.button') }).addEventListener('click', () => {
     // The school itself comes last, for a touch with nobody in particular.
     const general: PersonTarget = {
@@ -67,7 +69,6 @@ export function renderClientPage(parent: HTMLElement, ctx: PeopleContext, path: 
     }
     new LogContactModal(plugin.app, plugin, [...contactTargets(), general]).open()
   })
-  addContactButton(bar, ctx, path, name)
 
   drawAndFollow(ctx, body, () => {
     const client = plugin.people.client(path)
@@ -78,8 +79,8 @@ export function renderClientPage(parent: HTMLElement, ctx: PeopleContext, path: 
     const tasks = plugin.people.tasksOf(path)
     for (const slot of [pipelineSlot, peopleSlot, upcomingSlot, activitySlot, detailsSlot]) slot.empty()
     renderPipeline(pipelineSlot, plugin, client)
-    renderPeople(peopleSlot, actions, client, people)
-    renderUpcoming(upcomingSlot, plugin, actions, tasks)
+    renderPeople(peopleSlot, actions, client, people, peopleCardLinks(ctx, path, client.name))
+    renderUpcoming(upcomingSlot, plugin, actions, tasks, path, addTask)
     renderActivity(
       activitySlot,
       plugin,
@@ -90,7 +91,9 @@ export function renderClientPage(parent: HTMLElement, ctx: PeopleContext, path: 
         tasks: tasks.filter((task) => task.clientPaths.includes(path) || task.contactPaths.length > 0),
         mentions: plugin.people.mentionsOf(path)
       },
-      ctx.alive
+      ctx.alive,
+      path,
+      addMeeting
     )
     renderFieldGroups(card(detailsSlot, t('people.details')), plugin, path, client.fm, CLIENT_FIELD_GROUPS)
   })
@@ -125,9 +128,15 @@ function renderPipeline(parent: HTMLElement, plugin: PMPlugin, client: ClientEnt
 }
 
 /** Everyone we know at the client, by the part they play in deciding, with the gaps called out. */
-function renderPeople(parent: HTMLElement, actions: PeopleActions, client: ClientEntry, people: ContactEntry[]): void {
+function renderPeople(
+  parent: HTMLElement,
+  actions: PeopleActions,
+  client: ClientEntry,
+  people: ContactEntry[],
+  links: CardLink[]
+): void {
   const hasDecider = people.some(isDecider)
-  const body = card(parent, `${t('people.peopleAt')} — ${people.length}`, undefined, hasDecider ? undefined : 'amber')
+  const body = card(parent, `${t('people.peopleAt')} — ${people.length}`, links, hasDecider ? undefined : 'amber')
   if (!hasDecider) body.createDiv({ cls: 'pmc-gap-row', text: t('people.noDecider') })
   if (!people.length) {
     body.createDiv({ cls: 'pmc-empty', text: t('people.nobodyYet', { client: client.name }) })

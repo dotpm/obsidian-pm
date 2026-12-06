@@ -10,6 +10,8 @@ export interface PageActions {
   /** A project's overview page. */
   openOverview: (path: string, inTab?: boolean) => Promise<void>
   newProject: () => void
+  /** A task's page in the shell, or its own tab on a middle click. */
+  openTask: (path: string, inTab?: boolean) => void
 }
 
 /** The Back button of a page header. */
@@ -36,19 +38,30 @@ export function pageHeader(
   return { actions: header.createDiv('pmc-page-actions'), text, title: titleEl }
 }
 
+/** A link on the right of a card's header. One that goes somewhere gets an arrow; an action, such as "+ Contact", does not. */
+export interface CardLink {
+  text: string
+  onClick: () => void
+  action?: boolean
+}
+
 /** A titled card, the unit Home is built from. Plain unless a tone marks a problem or a warning. */
 export function card(
   parent: HTMLElement,
   label: string,
-  link?: { text: string; onClick: () => void },
+  link?: CardLink | CardLink[],
   tone?: 'red' | 'amber'
 ): HTMLElement {
   const el = parent.createDiv('pmc-card' + (tone ? ` pmc-tone-${tone}` : ''))
   const head = el.createDiv('pmc-card-head')
   head.createSpan({ cls: 'pmc-card-label', text: label })
-  if (link) {
-    const a = head.createEl('a', { cls: 'pmc-card-link', text: `${link.text} →` })
-    a.addEventListener('click', link.onClick)
+  const links = link ? [link].flat() : []
+  if (links.length) {
+    const right = head.createDiv('pmc-card-links')
+    for (const item of links) {
+      const a = right.createEl('a', { cls: 'pmc-card-link', text: item.action ? item.text : `${item.text} →` })
+      a.addEventListener('click', item.onClick)
+    }
   }
   return el.createDiv('pmc-card-body')
 }

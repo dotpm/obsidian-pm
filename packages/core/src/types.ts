@@ -12,7 +12,37 @@ export type LineBorders = 'none' | 'horizontal' | 'vertical' | 'both'
 export type DateBucket = 'overdue' | 'today' | 'this-week' | 'this-month'
 export type SortDir = 'asc' | 'desc'
 export type DueUrgency = 'normal' | 'near' | 'overdue'
-export type TaskType = 'task' | 'milestone' | 'subtask'
+export const TASK_TYPES = ['task', 'milestone', 'subtask', 'meeting'] as const
+export type TaskType = (typeof TASK_TYPES)[number]
+
+/** A task type as written, or `task` for anything else. */
+export function asTaskType(raw: unknown): TaskType {
+  return TASK_TYPES.find((type) => type === raw) ?? 'task'
+}
+
+/** What sets one task type apart from another, for the rules and views that differ by type. */
+export interface TaskTypeSpec {
+  /** Can sit under another task. Picking any other type lifts a task to the top. */
+  child: boolean
+  /** Takes time, with a start date and progress. A milestone is a single point. */
+  span: boolean
+  /** Happens on its date, which reads as Date, rather than being due by it. */
+  dated: boolean
+  /** Fades once finished. A meeting that happened is still worth reading; only a cancelled one fades. */
+  fadesWhenDone: boolean
+  /** Shows on the calendar page. */
+  onCalendar: boolean
+}
+
+export const TASK_TYPE_SPECS: Record<TaskType, TaskTypeSpec> = {
+  task: { child: false, span: true, dated: false, fadesWhenDone: true, onCalendar: false },
+  subtask: { child: true, span: true, dated: false, fadesWhenDone: true, onCalendar: false },
+  milestone: { child: false, span: false, dated: true, fadesWhenDone: true, onCalendar: true },
+  meeting: { child: true, span: true, dated: true, fadesWhenDone: false, onCalendar: true }
+}
+
+/** Types that can sit under another task. */
+export const CHILD_TYPES: readonly TaskType[] = TASK_TYPES.filter((type) => TASK_TYPE_SPECS[type].child)
 
 export interface Recurrence {
   interval: 'daily' | 'weekly' | 'monthly' | 'yearly'
@@ -159,6 +189,8 @@ export interface FilterCondition {
 export interface FilterState {
   conditions: FilterCondition[]
   showArchived: boolean
+  /** Also show the tasks a match sits under, and the tasks under a match, so it keeps its context. */
+  family?: boolean
 }
 
 /** What a view shows: the saved filter plus the search text, which is never saved. */
@@ -260,6 +292,21 @@ export interface SavedView {
   isDefault?: boolean
 }
 
+/** The orders a grouped table can put its projects in. */
+export const TABLE_GROUP_ORDERS = ['name', 'pipeline', 'contact'] as const
+export type TableGroupOrder = (typeof TABLE_GROUP_ORDERS)[number]
+
+/**
+ * The table's rows in a group per project, under a header that folds the group away. The
+ * groups go by project name, by how far a client is in the pipeline, or by last contact.
+ */
+export interface TableGrouping {
+  by: 'project'
+  order: TableGroupOrder
+  /** Paths of the projects whose group is folded. */
+  collapsed?: string[]
+}
+
 /**
  * What a scope was last showing. While `activeSavedViewId` is set and these differ from
  * that view, the view has unsaved changes.
@@ -269,10 +316,16 @@ export interface PerProjectFilter {
   activeSavedViewId: string | null
   sort: SortRule[]
   group: GroupState
+  /** How the table groups its rows. Absent: one list, ungrouped. */
+  tableGroup?: TableGrouping
   fields: ViewFields
   ganttGranularity: GanttGranularity
   nonWorkingDays: NonWorkingDays
 }
+
+/** What a status means to the rules that act on a status change, apart from its name. */
+export const STATUS_ROLES = ['started', 'done', 'cancelled'] as const
+export type StatusRole = (typeof STATUS_ROLES)[number]
 
 export interface StatusConfig {
   id: string
@@ -280,7 +333,12 @@ export interface StatusConfig {
   color: string
   icon: string
   complete: boolean
+  /** Unset falls back to the role of the default status with the same id; `none` opts out. */
+  role?: StatusRole | 'none'
 }
+
+/** The part of a status the rules read: whether it is complete, and its role. */
+export type StatusRule = Pick<StatusConfig, 'id' | 'complete' | 'role'>
 
 /** Overrides a project may set in its own file. An absent field falls back to the global settings. */
 export interface ProjectConfig {
@@ -355,11 +413,12 @@ export interface PMSettings {
   /** Where new client notes go. Clients are found vault-wide by `pm-client: true`. */
   clientsFolder: string
   /** The project new meetings go in, as a note path. */
-  meetingsProject: string
   /** The note a new client's project starts from: its body becomes the project's description. */
   clientTemplate: string
   /** The project follow-ups go in for contacts whose client has no project of its own. Empty: the clients folder's project. */
   followUpProject: string
+  /** The secret iCal address of the calendar meetings are pulled from. Empty pulls nothing. */
+  calendarIcsUrl: string
   /** Folders discovery skips, for templates and archives holding pm-project notes. */
   excludedFolders: string[]
   defaultView: ViewMode
@@ -387,7 +446,6 @@ export interface PMSettings {
   showTagColors: boolean
   /** Moment-style tokens for every date label. Empty follows the interface language. */
   dateFormat: string
-  saveTaskOnClose: boolean
   taskEditorSurface: 'modal' | 'tab'
   /** Key shortcut to create or save tasks and projects. */
   editorSaveModifier: 'Shift' | 'Mod'
@@ -419,11 +477,11 @@ export interface PMSettings {
 
 export const DEFAULT_STATUSES: StatusConfig[] = [
   { id: 'todo', label: 'To Do', color: '#8a94a0', icon: '', complete: false },
-  { id: 'in-progress', label: 'In Progress', color: '#8b72be', icon: '', complete: false },
+  { id: 'in-progress', label: 'In Progress', color: '#8b72be', icon: '', complete: false, role: 'started' },
   { id: 'blocked', label: 'Blocked', color: '#c47070', icon: '', complete: false },
   { id: 'review', label: 'In Review', color: '#b8a06b', icon: '', complete: false },
-  { id: 'done', label: 'Done', color: '#79b58d', icon: '', complete: true },
-  { id: 'cancelled', label: 'Cancelled', color: '#767491', icon: '', complete: true }
+  { id: 'done', label: 'Done', color: '#79b58d', icon: '', complete: true, role: 'done' },
+  { id: 'cancelled', label: 'Cancelled', color: '#767491', icon: '', complete: true, role: 'cancelled' }
 ]
 
 export const DEFAULT_PRIORITIES: PriorityConfig[] = [
@@ -471,9 +529,9 @@ export const DEFAULT_SETTINGS: PMSettings = {
   peopleFolder: 'People',
   contactsFolder: 'Network base/Contacts',
   clientsFolder: 'Sales',
-  meetingsProject: 'Meeting & Events/Meeting & Events.md',
   clientTemplate: 'Templates/Client pipeline.md',
   followUpProject: '',
+  calendarIcsUrl: '',
   excludedFolders: [],
   defaultView: 'table',
   ganttGranularity: 'week',
@@ -494,7 +552,6 @@ export const DEFAULT_SETTINGS: PMSettings = {
   lastAutoArchiveDate: '',
   autoSchedule: true,
   pullForwardOnEarlyFinish: false,
-  saveTaskOnClose: true,
   taskEditorSurface: 'modal',
   editorSaveModifier: 'Shift',
   projectSurface: 'overview',

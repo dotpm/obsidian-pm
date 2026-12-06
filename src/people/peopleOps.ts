@@ -2,6 +2,7 @@ import { getFrontMatterInfo, normalizePath, type App, Notice, TFile } from 'obsi
 import type PMPlugin from '#main'
 import {
   addLogLine,
+  asList,
   CLIENT_FLAG,
   CLIENT_KEYS,
   CONTACT_BODY,
@@ -11,6 +12,7 @@ import {
   formatLogLine,
   type LogEntry,
   makeTask,
+  ORG_COLOR,
   ORG_FLAG,
   ORG_KEYS,
   PHASES,
@@ -115,7 +117,7 @@ async function peopleProject(
   parent: string | null,
   icon: string,
   setup: ((fm: Record<string, unknown>) => void) | null,
-  options: { dir?: string; description?: string } = {}
+  options: { dir?: string; description?: string; color?: string } = {}
 ): Promise<TFile> {
   const { app } = plugin
   const name = title.trim()
@@ -126,7 +128,8 @@ async function peopleProject(
     icon,
     teamMembers: [...plugin.settings.globalTeamMembers],
     description: options.description,
-    parentPath: parent ?? undefined
+    parentPath: parent ?? undefined,
+    ...(options.color ? { color: options.color } : {})
   })
   const file = app.vault.getFileByPath(project.filePath)
   if (!file) throw new Error(project.filePath)
@@ -173,6 +176,10 @@ interface LinkedTaskSpec {
   client?: string | null
   /** Notes of the people it ties to, by property: `contacten` or `aanwezigen`. */
   people?: Partial<Record<'contacten' | 'aanwezigen', string[]>>
+  /** The id of the task it goes under. */
+  parentId?: string | null
+  /** More frontmatter to write with the links, such as a meeting's time. */
+  extra?: Record<string, unknown>
 }
 
 /**
@@ -193,11 +200,11 @@ export async function createLinkedTask(plugin: PMPlugin, spec: LinkedTaskSpec): 
     due: spec.due ?? '',
     assignees: spec.assignees ?? []
   })
-  await plugin.store.insertTask(project, task)
+  await plugin.store.insertTask(project, task, spec.parentId ?? null)
   const file = task.filePath ? app.vault.getFileByPath(task.filePath) : null
   if (!file) return null
 
-  const links: Record<string, string | string[]> = {}
+  const links: Record<string, unknown> = { ...spec.extra }
   const client = spec.client && spec.client !== spec.projectPath ? linkFrom(app, spec.client, file.path) : null
   if (client) links.klant = client
   for (const [key, paths] of Object.entries(spec.people ?? {})) {
@@ -210,8 +217,15 @@ export async function createLinkedTask(plugin: PMPlugin, spec: LinkedTaskSpec): 
   return file
 }
 
+/** Adds the notes at `paths` to `fm.aanwezigen` as links from `sourcePath`, skipping who is there already. */
+export function addAttendees(app: App, fm: Record<string, unknown>, sourcePath: string, paths: string[]): void {
+  const present = asList(fm.aanwezigen)
+  const added = paths.map((p) => linkFrom(app, p, sourcePath)).filter((l): l is string => !!l && !present.includes(l))
+  if (added.length) fm.aanwezigen = [...present, ...added]
+}
+
 /** The follow-up project from the settings, or the clients folder's project when it is not set. */
-function followUpBase(plugin: PMPlugin): string | null {
+export function followUpBase(plugin: PMPlugin): string | null {
   const setting = normalizePath(plugin.settings.followUpProject.trim())
   return setting && plugin.index.projectRef(setting) ? setting : clientsParent(plugin)
 }
@@ -221,7 +235,9 @@ function followUpBase(plugin: PMPlugin): string | null {
  * tasks about its people have a home.
  */
 export function createOrg(plugin: PMPlugin, name: string): Promise<TFile> {
-  return peopleProject(plugin, name, followUpBase(plugin), 'lucide-building', flagged(ORG_FLAG, ORG_KEYS))
+  return peopleProject(plugin, name, followUpBase(plugin), 'lucide-building', flagged(ORG_FLAG, ORG_KEYS), {
+    color: ORG_COLOR
+  })
 }
 
 /** Who a follow-up is about: a contact, or a client or org itself. */
@@ -238,11 +254,7 @@ export interface FollowUpTarget {
  */
 export async function followUpProject(plugin: PMPlugin, target: FollowUpTarget): Promise<string | null> {
   const contact = target.kind === 'contact' ? plugin.people.contact(target.path) : null
-  const home = contact
-    ? (contact.clientPath ?? contact.orgPath)
-    : target.kind === 'org'
-      ? target.path
-      : target.clientPath
+  const home = homeOf(plugin, target)
   const base = followUpBase(plugin)
   if (home) return plugin.index.projectRef(home) ? home : base
   if (!contact) return base
@@ -259,7 +271,16 @@ export async function followUpProject(plugin: PMPlugin, target: FollowUpTarget):
   return known?.path ?? (await peopleProject(plugin, contact.name, base, 'lucide-user', null)).path
 }
 
-export function meetingsProject(plugin: PMPlugin): string | null {
-  const setting = normalizePath(plugin.settings.meetingsProject.trim())
-  return setting && plugin.index.projectRef(setting) ? setting : null
+/** The client or org a follow-up belongs to: the target itself, or where the contact works. */
+function homeOf(plugin: PMPlugin, target: FollowUpTarget): string | null {
+  if (target.kind === 'org') return target.path
+  if (target.kind === 'client') return target.clientPath
+  const contact = plugin.people.contact(target.path)
+  return contact ? (contact.clientPath ?? contact.orgPath) : null
+}
+
+/** The project a follow-up goes to when that is already known without making anything: a client's or org's. */
+export function knownFollowUpProject(plugin: PMPlugin, target: FollowUpTarget): string | null {
+  const home = homeOf(plugin, target)
+  return home && plugin.index.projectRef(home) ? home : null
 }

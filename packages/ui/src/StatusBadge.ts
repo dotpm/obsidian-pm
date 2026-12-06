@@ -41,7 +41,7 @@ export function addPaletteMenuItem(
 
 export function renderStatusBadge(
   container: HTMLElement,
-  task: Task,
+  task: Pick<Task, 'status'>,
   statuses: StatusConfig[],
   onChange: (status: TaskStatus) => void
 ): HTMLElement {

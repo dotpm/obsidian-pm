@@ -1,8 +1,8 @@
-import { type Task, totalLoggedHours, today, t } from '@dotpm/core'
+import { type Task, TASK_TYPE_SPECS, totalLoggedHours, today, t } from '@dotpm/core'
 import { renderAddButton, IconButton } from '@dotpm/ui'
 
 export function renderTimeTrackingPanel(container: HTMLElement, task: Task): void {
-  if (task.type === 'milestone') return
+  if (!TASK_TYPE_SPECS[task.type].span) return
 
   const timeSection = container.createDiv('pm-modal-section')
   const timeHeader = timeSection.createDiv('pm-modal-section-header')

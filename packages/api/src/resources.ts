@@ -1,5 +1,5 @@
 import type { Project, ResolvedProjectConfig, Task } from '@dotpm/core'
-import { HEX_COLOR, makeTask, parsePlainDate } from '@dotpm/core'
+import { HEX_COLOR, makeTask, parsePlainDate, TASK_TYPES } from '@dotpm/core'
 import * as v from 'valibot'
 import {
   ApiRequestError,
@@ -13,7 +13,6 @@ import {
   type TaskWrite
 } from './contract'
 
-const TASK_TYPES = ['task', 'milestone', 'subtask'] as const
 const RECURRENCE_INTERVALS = ['daily', 'weekly', 'monthly', 'yearly'] as const
 
 export function invalid(message: string): never {

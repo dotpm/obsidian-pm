@@ -3,11 +3,14 @@ import type PMPlugin from '#main'
 import { type Task, type Project, t } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
 import { openTaskModal, confirmDialog, confirmDuplicateSubtasks, openProjectPicker } from './ModalFactory'
+import type { TaskPageHost } from '../views/shell/taskPageHost'
 
 export interface TaskMenuContext {
   plugin: PMPlugin
   project: Project
   onRefresh: () => Promise<void>
+  /** Where Edit opens the task, when the menu is in a hosted view. */
+  taskHost?: TaskPageHost | null
 }
 
 export function buildTaskContextMenu(menu: Menu, task: Task, ctx: TaskMenuContext): Menu {
@@ -18,6 +21,7 @@ export function buildTaskContextMenu(menu: Menu, task: Task, ctx: TaskMenuContex
       .onClick(() => {
         openTaskModal(ctx.plugin, ctx.project, {
           task,
+          host: ctx.taskHost,
           onSave: async () => {
             await ctx.onRefresh()
           }

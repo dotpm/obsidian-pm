@@ -20,7 +20,7 @@ import {
   importTaskNotesPalettes,
   isTaskNotesInstalled
 } from './integrations/tasknotes'
-import { renderPaletteFields, renderStatusDoneToggle } from './ui/PaletteListEditor'
+import { renderPaletteFields, renderStatusExtras } from './ui/PaletteListEditor'
 import { renderPersonPicker } from './ui/PersonPicker'
 import { generateToken } from './api/LocalApiServer'
 
@@ -87,16 +87,20 @@ export class PMSettingTab extends PluginSettingTab {
             control: { type: 'text', key: 'clientTemplate', placeholder: 'Templates/Client pipeline.md' }
           },
           {
-            name: t('settings.meetingsProject.name'),
-            desc: t('settings.meetingsProject.desc'),
-            aliases: ['meetings', 'events'],
-            control: { type: 'text', key: 'meetingsProject', placeholder: 'Meeting & Events/Meeting & Events.md' }
-          },
-          {
             name: t('settings.followUpProject.name'),
             desc: t('settings.followUpProject.desc'),
             aliases: ['follow-up', 'opvolging'],
             control: { type: 'text', key: 'followUpProject', placeholder: 'Sales/Sales.md' }
+          },
+          {
+            name: t('settings.calendarIcsUrl.name'),
+            desc: t('settings.calendarIcsUrl.desc'),
+            aliases: ['calendar', 'google', 'ical', 'agenda'],
+            control: {
+              type: 'text',
+              key: 'calendarIcsUrl',
+              placeholder: 'https://calendar.google.com/calendar/ical/…/basic.ics'
+            }
           },
           this.excludedFoldersPage(),
           {
@@ -127,11 +131,6 @@ export class PMSettingTab extends PluginSettingTab {
               key: 'taskEditorSurface',
               options: { modal: t('settings.taskEditorSurface.modal'), tab: t('settings.taskEditorSurface.tab') }
             }
-          },
-          {
-            name: t('settings.saveTaskOnClose.name'),
-            desc: t('settings.saveTaskOnClose.desc'),
-            control: { type: 'toggle', key: 'saveTaskOnClose' }
           },
           {
             name: t('settings.saveShortcut.name'),
@@ -412,7 +411,7 @@ export class PMSettingTab extends PluginSettingTab {
             render: (setting: Setting) => {
               setting.setClass('pm-palette-row')
               renderPaletteFields(setting.controlEl, status, () => this.persist())
-              renderStatusDoneToggle(setting.controlEl, status, () => this.persist())
+              renderStatusExtras(setting.controlEl, status, () => this.persist())
             }
           })),
           onReorder: (from, to) => this.reorder(statuses, from, to),

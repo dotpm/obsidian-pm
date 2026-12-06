@@ -84,7 +84,8 @@ export function valueOptions(setup: FilterSetup, field: string): ValueOption[] {
       return [
         { id: 'task', label: t('taskForm.typeTask') },
         { id: 'subtask', label: t('taskForm.typeSubtask') },
-        { id: 'milestone', label: t('taskForm.typeMilestone') }
+        { id: 'milestone', label: t('taskForm.typeMilestone') },
+        { id: 'meeting', label: t('taskForm.typeMeeting') }
       ]
     case 'project':
       return setup.projects.map((p) => ({ id: p.id, label: p.title, color: p.color }))

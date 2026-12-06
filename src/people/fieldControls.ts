@@ -113,6 +113,15 @@ export function renderPropertyControl(
     case 'date':
       renderDateControl({ container: slot, value: asDate(raw), emptyLabel: t('people.empty'), onChange: write })
       return
+    case 'time':
+      renderInputControl({
+        container: slot,
+        value: text,
+        inputType: 'time',
+        placeholder: t('people.empty'),
+        onChange: (value) => write(value.trim())
+      })
+      return
     case 'select': {
       const options = [...(field.options ?? [])]
       // A value written by hand that is not on the list stays pickable, so it is never lost.

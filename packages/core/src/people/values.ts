@@ -48,6 +48,17 @@ export function phaseIndex(phase: string | null): number {
   return phase ? (PHASES as readonly string[]).indexOf(phase) : -1
 }
 
+/** A phase without its number: `2. Verdieping` reads `Verdieping`. */
+export function phaseName(phase: string): string {
+  return phase.replace(/^\d\.\s*/, '')
+}
+
+/** Dates later first, a missing one after any date: last contacts, most recent first. */
+export function newestFirst(a: string, b: string): number {
+  if (!a || !b) return Number(!a) - Number(!b)
+  return b.localeCompare(a)
+}
+
 /** A name compared loosely: case, accents and spacing ignored. */
 export function nameKey(name: string): string {
   return name

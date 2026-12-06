@@ -19,6 +19,7 @@ function taskRef(id: string, projectPath: string): TaskRef {
     projectId: '',
     projectPath,
     title: id,
+    type: 'task',
     status: 'todo',
     priority: 'medium',
     start: '',
@@ -42,8 +43,7 @@ function projectRef(id: string, path: string): ProjectRef {
     customFields: [],
     parentPath: undefined,
     archived: false,
-    ownStatusIds: null,
-    completeStatusIds: null,
+    ownStatuses: null,
     autoArchiveDays: null
   }
 }

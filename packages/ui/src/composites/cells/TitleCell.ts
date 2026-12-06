@@ -1,4 +1,6 @@
 import { type Task, t } from '@dotpm/core'
+import { renderTypeChip } from '../typeChip'
+import { bindOpen } from '#dom'
 import { Chip } from '#primitives/Chip'
 import { IconButton } from '#primitives/IconButton'
 import { renderTagChip } from '../tagChip'
@@ -11,7 +13,8 @@ export interface TitleCellProps {
   treeGuides: boolean[] | null
   isLastChild: boolean
   showTagColors: boolean
-  onTitleClick: () => void
+  /** `inTab` is a middle click. */
+  onTitleClick: (inTab: boolean) => void
   onTitleSave: (newTitle: string) => Promise<void>
   onAddSubtask: () => void
 }
@@ -26,7 +29,7 @@ export class TitleCell {
     const inner = this.el.createDiv('pm-table-title-inner')
 
     const titleSpan = inner.createSpan({ text: task.title, cls: 'pm-task-title-text' })
-    titleSpan.addEventListener('click', () => props.onTitleClick())
+    bindOpen(titleSpan, props.onTitleClick)
     titleSpan.addEventListener('dblclick', (e) => {
       e.stopPropagation()
       makeInlineEdit({
@@ -47,22 +50,7 @@ export class TitleCell {
         props.onAddSubtask()
       })
 
-    if (task.type === 'milestone') {
-      new Chip(inner)
-        .setLabel(t('chip.milestone'))
-        .setVariant('solid')
-        .setSize('sm')
-        .setColor('var(--color-purple)')
-        .setTooltip(t('taskForm.typeMilestone'))
-    }
-    if (task.type === 'subtask') {
-      new Chip(inner)
-        .setLabel(t('chip.subtask'))
-        .setVariant('solid')
-        .setSize('sm')
-        .setColor('var(--color-green)')
-        .setTooltip(t('taskForm.typeSubtask'))
-    }
+    renderTypeChip(inner, task.type)
     if (task.recurrence) {
       new Chip(inner)
         .setLabel(t('chip.recurring'))

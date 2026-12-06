@@ -133,7 +133,7 @@ export function renderTaskBar(g: SVGGElement, task: Task, row: number, _depth: n
       ctx.drag.dragMoved = false
       return
     }
-    openTaskModal(ctx.plugin, project, { task, onSave: () => ctx.onRefresh() })
+    openTaskModal(ctx.plugin, project, { task, host: ctx.taskHost, onSave: () => ctx.onRefresh() })
   })
 }
 
@@ -215,7 +215,7 @@ function renderMilestoneDiamond(g: SVGGElement, task: Task, row: number, color: 
   if (!project) return
   const diamond = drawMilestoneDiamond(g, ctx, task, row, color)
   diamond?.addEventListener('click', () => {
-    openTaskModal(ctx.plugin, project, { task, onSave: () => ctx.onRefresh() })
+    openTaskModal(ctx.plugin, project, { task, host: ctx.taskHost, onSave: () => ctx.onRefresh() })
   })
 }
 

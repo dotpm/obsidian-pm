@@ -1,8 +1,8 @@
-import { type App, Modal, Notice, Setting } from 'obsidian'
+import { type App, FuzzySuggestModal, Modal, Notice, Setting, type TFile } from 'obsidian'
 import type PMPlugin from '#main'
-import { CHANNELS, displayName, t, today } from '@dotpm/core'
+import { CHANNELS, displayName, formatDateShort, t, today } from '@dotpm/core'
 import { safeAsync } from '@dotpm/ui'
-import { createLinkedTask, followUpProject, logContact, meetingsProject } from './peopleOps'
+import { addAttendees, createLinkedTask, followUpProject, knownFollowUpProject, logContact } from './peopleOps'
 
 /** A note a touch or a task can be about: a contact, or a client or org when there is nobody to name. */
 export interface PersonTarget {
@@ -30,13 +30,13 @@ async function createFollowUp(
   title: string,
   due: string,
   by: string
-): Promise<boolean> {
+): Promise<TFile | null> {
   const projectPath = await followUpProject(plugin, target)
   if (!projectPath) {
     new Notice(t('people.noFollowUpProject'))
-    return false
+    return null
   }
-  await createLinkedTask(plugin, {
+  return createLinkedTask(plugin, {
     projectPath,
     title,
     due,
@@ -44,7 +44,6 @@ async function createFollowUp(
     client: target.clientPath,
     people: target.kind === 'contact' ? { contacten: [target.path] } : {}
   })
-  return true
 }
 
 abstract class PeopleModal extends Modal {
@@ -182,7 +181,7 @@ export class LogContactModal extends PeopleModal {
   }
 }
 
-/** A task about a person or client, on one of us. */
+/** A task about a person, client or org, on one of us. Opens it after, with `openTask`. */
 export class FollowUpModal extends PeopleModal {
   private title = ''
   private due = ''
@@ -190,7 +189,8 @@ export class FollowUpModal extends PeopleModal {
   constructor(
     app: App,
     plugin: PMPlugin,
-    private target: PersonTarget
+    private target: PersonTarget,
+    private openTask: (path: string) => void
   ) {
     super(app, plugin)
   }
@@ -205,33 +205,43 @@ export class FollowUpModal extends PeopleModal {
     this.memberDropdown(t('people.task.who'))
     this.buttons(t('people.create'), async () => {
       const title = this.title.trim()
-      return !!title && createFollowUp(this.plugin, this.target, title, this.due, this.by)
+      const file = title ? await createFollowUp(this.plugin, this.target, title, this.due, this.by) : null
+      if (file) this.openTask(file.path)
+      return !!file
     })
   }
 }
 
 /**
- * A meeting: a milestone in the meetings project, on the day it happens, with the client
- * and who attends written on it. Opens it after, for the agenda.
+ * A meeting: a task of type Meeting, on the day it happens, in the project a follow-up for
+ * `target` would go to, under one of its tasks if picked. The client and who attends are
+ * written on it. Opens it after, with `openTask`, for the agenda.
  */
 export class MeetingModal extends PeopleModal {
   private title: string
   private date = today().toString()
   private ours: Set<string>
   private attending: Set<string>
+  private parentId = ''
+  private time = ''
+  private minutes = 60
+  /** The project the parent choices come from, when it is known before saving. */
+  private known: string | null
 
   constructor(
     app: App,
     plugin: PMPlugin,
-    private clientPath: string | null,
+    private target: PersonTarget,
     private people: PersonTarget[],
     preselected: string[],
-    name: string
+    name: string,
+    private openTask: (path: string) => void
   ) {
     super(app, plugin)
     this.title = `Meeting - ${name}`
     this.ours = new Set(this.members)
     this.attending = new Set(preselected)
+    this.known = knownFollowUpProject(plugin, target)
   }
 
   onOpen(): void {
@@ -241,6 +251,22 @@ export class MeetingModal extends PeopleModal {
       .setName(t('people.meeting.name'))
       .addText((text) => text.setValue(this.title).onChange((v) => (this.title = v)))
     dateInput(new Setting(el).setName(t('people.log.date')), this.date, (v) => (this.date = v))
+    new Setting(el).setName(t('people.meeting.time')).addText((text) => {
+      text.inputEl.type = 'time'
+      text.setValue(this.time).onChange((v) => (this.time = v))
+    })
+    new Setting(el).setName(t('people.meeting.minutes')).addText((text) => {
+      text.inputEl.type = 'number'
+      text.setValue(String(this.minutes)).onChange((v) => (this.minutes = Number(v) || 0))
+    })
+    const parents = this.parentChoices()
+    if (parents.length) {
+      new Setting(el).setName(t('people.meeting.parent')).addDropdown((d) => {
+        d.addOption('', t('common.noParent'))
+        for (const ref of parents) d.addOption(ref.id, ref.title)
+        d.setValue(this.parentId).onChange((v) => (this.parentId = v))
+      })
+    }
     const toggles = (heading: string, items: { id: string; label: string }[], set: Set<string>): void => {
       if (!items.length) return
       new Setting(el).setName(heading).setHeading()
@@ -265,22 +291,101 @@ export class MeetingModal extends PeopleModal {
     this.buttons(t('people.meeting.create'), () => this.save())
   }
 
+  /** The open tasks of the project the meeting goes to, to put it under. */
+  private parentChoices(): { id: string; title: string }[] {
+    if (!this.known) return []
+    return this.plugin.index
+      .allTaskRefs()
+      .filter((ref) => ref.projectPath === this.known && !ref.archived && !ref.completed)
+      .sort((a, b) => a.title.localeCompare(b.title))
+  }
+
   private async save(): Promise<boolean> {
-    const projectPath = meetingsProject(this.plugin)
+    const projectPath = await followUpProject(this.plugin, this.target)
     if (!projectPath) {
-      new Notice(t('people.noMeetingsProject'))
+      new Notice(t('people.noFollowUpProject'))
       return false
     }
     const file = await createLinkedTask(this.plugin, {
       projectPath,
+      // The choices came from the known project; anywhere else the meeting starts at the top.
+      parentId: projectPath === this.known ? this.parentId || null : null,
       title: this.title.trim() || t('people.meeting.title'),
-      type: 'milestone',
+      type: 'meeting',
       due: this.date,
       assignees: [...this.ours],
-      client: this.clientPath,
-      people: { aanwezigen: [...this.attending] }
+      client: this.target.clientPath,
+      people: { aanwezigen: [...this.attending] },
+      extra: { tijd: this.time || null, duur: this.time && this.minutes > 0 ? this.minutes : null }
     })
-    if (file) await this.plugin.router.openTask({ filePath: file.path })
+    if (file) this.openTask(file.path)
     return !!file
+  }
+}
+
+interface MeetingChoice {
+  path: string
+  title: string
+  date: string
+  project: string
+}
+
+/**
+ * Adds a contact to a meeting that already exists, such as one that happened before they
+ * were a contact: they go on its attendees, and it counts as contact with them from then on.
+ * Meetings at their client or org come first, newest first.
+ */
+export class AddToMeetingModal extends FuzzySuggestModal<MeetingChoice> {
+  private choices: MeetingChoice[]
+
+  constructor(
+    app: App,
+    private plugin: PMPlugin,
+    private contactPath: string
+  ) {
+    super(app)
+    this.setPlaceholder(t('people.addToMeeting.placeholder'))
+    this.choices = this.meetings()
+  }
+
+  private meetings(): MeetingChoice[] {
+    const { index, people } = this.plugin
+    const contact = people.contact(this.contactPath)
+    const home = contact?.clientPath ?? contact?.orgPath ?? null
+    // Meetings they are on already, attending or named.
+    const theirs = new Set(people.tasksOfContact(this.contactPath).map((task) => task.path))
+    const choices: (MeetingChoice & { ours: boolean })[] = []
+    for (const ref of index.allTaskRefs()) {
+      if (ref.archived || ref.type !== 'meeting' || theirs.has(ref.path)) continue
+      const project = ref.projectPath ? (index.projectRef(ref.projectPath)?.title ?? '') : ''
+      choices.push({
+        path: ref.path,
+        title: ref.title,
+        date: ref.due,
+        project,
+        ours: !!home && ref.projectPath === home
+      })
+    }
+    choices.sort((a, b) => Number(b.ours) - Number(a.ours) || (b.date || '').localeCompare(a.date || ''))
+    return choices
+  }
+
+  getItems(): MeetingChoice[] {
+    return this.choices
+  }
+
+  getItemText(item: MeetingChoice): string {
+    return [item.date ? formatDateShort(item.date) : '', item.title, item.project].filter(Boolean).join(' · ')
+  }
+
+  onChooseItem(item: MeetingChoice): void {
+    safeAsync(async () => {
+      const file = this.app.vault.getFileByPath(item.path)
+      if (!file) return
+      await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+        addAttendees(this.app, fm, file.path, [this.contactPath])
+      })
+      new Notice(t('people.addToMeeting.done', { meeting: item.title }))
+    })()
   }
 }

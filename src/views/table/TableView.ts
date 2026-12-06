@@ -1,7 +1,17 @@
 import { Notice, type KeymapEventHandler, type Scope } from 'obsidian'
 import { confirmDialog } from '#ui/ModalFactory'
+import type { TaskPageHost } from '../shell/taskPageHost'
 import type PMPlugin from '#main'
-import { t, tn, type TaskQuery, type Project, type SortRule, type ViewFields, shownFields } from '@dotpm/core'
+import {
+  t,
+  tn,
+  type TaskQuery,
+  type Project,
+  type SortRule,
+  type TableGrouping,
+  type ViewFields,
+  shownFields
+} from '@dotpm/core'
 import type { ProjectScope } from '#store'
 import { safeAsync } from '@dotpm/ui'
 import type { SubView } from '../SubView'
@@ -29,7 +39,10 @@ export class TableView implements SubView {
     private onSortChange: () => void,
     private keyScope: Scope,
     private fields: ViewFields,
-    private onFieldsChange: () => void
+    private onFieldsChange: () => void,
+    private grouping: () => TableGrouping | null = () => null,
+    private onGroupingChange: () => void = () => {},
+    private taskHost: TaskPageHost | null = null
   ) {
     this.state = {
       sort,
@@ -40,6 +53,7 @@ export class TableView implements SubView {
       tableBody: null,
       wrapper: null,
       visibleRows: [],
+      displayRows: [],
       rowHeight: ROW_HEIGHT_ESTIMATE,
       calibrating: false,
       resizeObserver: null,
@@ -233,6 +247,9 @@ export class TableView implements SubView {
       },
       onBulkDelete: safeAsync(() => this.handleBulkAction({ type: 'delete' })),
       onSortChange: this.onSortChange,
+      grouping: this.grouping(),
+      onGroupingChange: this.onGroupingChange,
+      taskHost: this.taskHost,
       onFieldsChange: this.onFieldsChange
     }
   }

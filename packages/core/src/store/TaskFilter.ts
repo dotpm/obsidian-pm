@@ -138,7 +138,39 @@ export function applyTaskFilterPromote(tasks: Task[], query: TaskQuery, ctx: Fil
 }
 
 export function applyTaskFilterFlat(flat: FlatTask[], query: TaskQuery, ctx: FilterContext): FlatTask[] {
-  return flat.filter(({ task }) => matchesQuery(task, query, ctx))
+  return filterTasksFlat(flat, query, ctx).rows
+}
+
+/** What a filter keeps, and which of those rows match it and which only sit above a match. */
+export interface FilterResult {
+  rows: FlatTask[]
+  matched: ReadonlySet<string>
+  above: ReadonlySet<string>
+}
+
+/**
+ * The rows the query keeps. With `family` set, the matches come with the tasks above each
+ * one up to the top and the tasks under each one, in the list's own order; archived tasks
+ * under a match stay out unless archived ones show.
+ */
+export function filterTasksFlat(flat: FlatTask[], query: TaskQuery, ctx: FilterContext): FilterResult {
+  const matchedRows = flat.filter(({ task }) => matchesQuery(task, query, ctx))
+  const matched = new Set(matchedRows.map((f) => f.task.id))
+  const above = new Set<string>()
+  if (!query.filter.family || matchedRows.length === flat.length) return { rows: matchedRows, matched, above }
+  const parentOf = new Map(flat.map((f) => [f.task.id, f.parentId]))
+  for (const id of matched) {
+    for (let up = parentOf.get(id) ?? null; up !== null && !above.has(up); up = parentOf.get(up) ?? null) above.add(up)
+  }
+  // The list is depth first, so a parent always comes before what is under it.
+  const under = new Set<string>()
+  for (const { task, parentId } of flat) {
+    if (parentId === null || !(matched.has(parentId) || under.has(parentId))) continue
+    if (task.archived && !query.filter.showArchived) continue
+    under.add(task.id)
+  }
+  const keep = (id: string): boolean => matched.has(id) || above.has(id) || under.has(id)
+  return { rows: flat.filter((f) => keep(f.task.id)), matched, above }
 }
 
 /**

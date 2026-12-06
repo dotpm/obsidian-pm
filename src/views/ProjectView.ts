@@ -9,6 +9,9 @@ import {
   type ResolvedProjectConfig,
   type SortRule,
   type GroupState,
+  type FilterState,
+  type TableGrouping,
+  TABLE_GROUP_ORDERS,
   type TaskQuery,
   type ViewFields,
   type ViewMode,
@@ -96,6 +99,7 @@ import type { ExportViewState } from '../export/snapshot'
 import { GanttView } from './gantt/GanttView'
 import { KanbanView } from './KanbanView'
 import { openTaskModal } from '#ui/ModalFactory'
+import type { TaskPageHost } from './shell/taskPageHost'
 import { exportViewAsHtml } from '../export/exportView'
 import { collapsedTaskIds, setAllCollapsed } from './collapse'
 
@@ -106,6 +110,8 @@ interface ProjectViewState {
   /** How a project view was addressed before scopes; still accepted from saved layouts. */
   filePath?: string
   anchor?: string
+  /** A filter to open with in place of the saved one. Saved only once the view's filter, sort or view is changed. */
+  filter?: FilterState
   [key: string]: unknown
 }
 
@@ -152,7 +158,7 @@ function specOf(state: ProjectViewState): ScopeSpec | null {
  * view keeps its whole header; the shell only answers where its links lead and which mode
  * a scope reopens in.
  */
-export interface ProjectViewHost {
+export interface ProjectViewHost extends TaskPageHost {
   /** Moves to another scope, or opens it in a new Obsidian tab. */
   goTo: (spec: ScopeSpec, newTab: boolean) => Promise<void>
   openOverview: (path: string) => Promise<void>
@@ -160,6 +166,19 @@ export interface ProjectViewHost {
   startMode: (spec: ScopeSpec) => ViewMode | null
   /** The mode changed inside the view. */
   modeChanged: (spec: ScopeSpec, mode: ViewMode) => void
+  /**
+   * What a page opened with `filter`, such as Meetings, last showed: its filter and table
+   * grouping, which it keeps apart from the scope's own.
+   */
+  startPage?: (spec: ScopeSpec, filter: FilterState) => PageState | null
+  /** The filter or grouping changed on a page opened with `filter`. */
+  pageChanged?: (spec: ScopeSpec, filter: FilterState, state: PageState) => void
+}
+
+/** A page's own filter and table grouping, kept by the host. */
+export interface PageState {
+  filter: FilterState
+  tableGroup: TableGrouping | null
 }
 
 export class ProjectView extends ItemView {
@@ -189,10 +208,25 @@ export class ProjectView extends ItemView {
   private filterBar: FilterBar | null = null
   private searchBox: SearchBox | null = null
   private queryBarOpen = false
+  /** The filter `setState` was given, applied once the scope has loaded. */
+  private startFilter: FilterState | null = null
+  /**
+   * A page opened with a start filter, such as Meetings. Its filter and grouping are its own,
+   * saved with the host, and the scope's are kept here, so nothing done on the page becomes
+   * the scope's filter. Picking a saved view leaves the page for the scope.
+   */
+  private page: {
+    /** The filter the page opened with, which names it to the host. */
+    start: FilterState
+    scope: { filter: FilterState; savedViewId: string | null; tableGroup: TableGrouping | null }
+  } | null = null
   private viewSlot: SavedViewSlot | null = null
   private filterButton: ChipButton | null = null
   private sortButton: ChipButton | null = null
   private groupButton: ChipButton | null = null
+  private tableGroupButton: ChipButton | null = null
+  /** How the table groups its rows, or null for one list. */
+  tableGroup: TableGrouping | null = null
   private fieldsButton: ChipButton | null = null
   private zoomStepper: Stepper | null = null
   private daysButton: ChipButton | null = null
@@ -276,6 +310,7 @@ export class ProjectView extends ItemView {
   async setState(state: ProjectViewState, result: unknown): Promise<void> {
     const spec = specOf(state)
     if (typeof state.anchor === 'string') this.anchorPath = state.anchor
+    this.startFilter = state.filter ?? null
     if (spec && (!this.spec || scopeKey(this.spec) !== scopeKey(spec))) {
       this.spec = spec
       await this.loadScope()
@@ -386,6 +421,19 @@ export class ProjectView extends ItemView {
       this.currentView = this.host?.startMode(this.projectScope.spec) ?? this.projectScope.config.defaultView
     }
     this.loadFilterFromSettings()
+    this.page = null
+    if (this.startFilter) {
+      const start = this.startFilter
+      this.page = {
+        start,
+        scope: { filter: this.query.filter, savedViewId: this.activeSavedViewId, tableGroup: this.tableGroup }
+      }
+      const shown = this.host?.startPage?.(this.projectScope.spec, start)
+      this.query.filter = structuredClone(shown?.filter ?? start)
+      if (shown) this.tableGroup = shown.tableGroup
+      this.activeSavedViewId = null
+      this.startFilter = null
+    }
     this.zoom = clampZoom(Number(this.app.loadLocalStorage(this.zoomKey())) || 100)
     this.queryBarOpen = countActiveFilters(this.query.filter) > 0
     refreshTabTitle(this.leaf)
@@ -417,6 +465,7 @@ export class ProjectView extends ItemView {
     const saved = this.projectScope ? this.plugin.settings.projectFilters[this.projectScope.key] : undefined
     if (saved) {
       this.query.filter = saved.filter
+      this.tableGroup = saved.tableGroup ?? null
       this.activeSavedViewId = saved.activeSavedViewId
       this.sort = saved.sort
       this.group = saved.group
@@ -426,6 +475,7 @@ export class ProjectView extends ItemView {
       return
     }
     this.query.filter = makeDefaultFilter()
+    this.tableGroup = null
     this.activeSavedViewId = null
     this.sort = makeDefaultSort()
     this.group = makeDefaultGroup()
@@ -482,11 +532,15 @@ export class ProjectView extends ItemView {
 
   private async persistFilter(): Promise<void> {
     if (!this.projectScope) return
+    // While a page opened with a filter shows, its filter and grouping are its own; the scope keeps its own.
+    const scope = this.page?.scope
+    const tableGroup = scope ? scope.tableGroup : this.tableGroup
     this.plugin.settings.projectFilters[this.projectScope.key] = {
-      filter: this.query.filter,
-      activeSavedViewId: this.activeSavedViewId,
+      filter: scope ? scope.filter : this.query.filter,
+      activeSavedViewId: scope ? scope.savedViewId : this.activeSavedViewId,
       sort: this.sort,
       group: this.group,
+      ...(tableGroup ? { tableGroup } : {}),
       fields: this.fields,
       ganttGranularity: this.granularity,
       nonWorkingDays: this.nonWorkingDays
@@ -569,6 +623,13 @@ export class ProjectView extends ItemView {
         .setLabel(label || t('header.group'))
         .setDetail(hidden ? tn('header.hiddenCount', hidden) : '')
         .setActive(!!label)
+    }
+    if (this.tableGroupButton) {
+      const order = this.tableGroup ? t(`header.groupOrder.${this.tableGroup.order}`) : ''
+      this.tableGroupButton
+        .setLabel(this.tableGroup ? t('header.groupByProject') : t('header.group'))
+        .setDetail(order)
+        .setActive(!!this.tableGroup)
     }
     if (this.fieldsButton) {
       const hidden = this.hiddenFieldCount()
@@ -841,6 +902,7 @@ export class ProjectView extends ItemView {
       .onClick(() => this.openFilter())
     this.sortButton = null
     this.groupButton = null
+    this.tableGroupButton = null
     this.fieldsButton = null
     if (this.currentView !== 'gantt') {
       const sortButton = new ChipButton(parent).setAriaLabel(t('header.sort'))
@@ -851,6 +913,11 @@ export class ProjectView extends ItemView {
       const groupButton = new ChipButton(parent).setIcon('group').setAriaLabel(t('header.group'))
       groupButton.onClick(() => this.openGroup(groupButton.el))
       this.groupButton = groupButton
+    }
+    if (this.currentView === 'table') {
+      const button = new ChipButton(parent).setIcon('group').setAriaLabel(t('header.group'))
+      button.onClick(() => this.openTableGroup(button.el))
+      this.tableGroupButton = button
     }
     const fieldsButton = new ChipButton(parent)
       .setIcon('columns-3')
@@ -1038,6 +1105,43 @@ export class ProjectView extends ItemView {
     const candidates = boardCandidates(scope.tasks(), shownFields(this.fields, 'kanban', scope.fieldCatalog()))
     const shown = candidates.filter((task) => matchesQuery(task, this.query, setup.ctx))
     return boardColumns(setup, this.group, shown)
+  }
+
+  /** Saves the filter and grouping: with the page that opened with a filter, or with the scope. */
+  private filterChanged(): void {
+    const page = this.page
+    const spec = this.projectScope?.spec
+    if (!page || !spec) {
+      safeAsync(() => this.persistFilter())()
+      return
+    }
+    this.host?.pageChanged?.(spec, page.start, { filter: this.query.filter, tableGroup: this.tableGroup })
+  }
+
+  /** The table's grouping: none or by project, and the order the projects go in. */
+  private openTableGroup(anchor: HTMLElement): void {
+    const menu = new Menu()
+    const set = (next: TableGrouping | null): void => {
+      this.tableGroup = next
+      this.syncHeader()
+      this.refreshSubview()
+      this.filterChanged()
+    }
+    menu.addItem((item) =>
+      item
+        .setTitle(t('header.noGrouping'))
+        .setChecked(!this.tableGroup)
+        .onClick(() => set(null))
+    )
+    for (const order of TABLE_GROUP_ORDERS) {
+      menu.addItem((item) =>
+        item
+          .setTitle(t('header.groupByProjectOrder', { order: t(`header.groupOrder.${order}`) }))
+          .setChecked(this.tableGroup?.order === order)
+          .onClick(() => set({ ...this.tableGroup, by: 'project', order }))
+      )
+    }
+    showMenuBelow(menu, anchor)
   }
 
   private openGroup(anchor: HTMLElement): void {
@@ -1404,11 +1508,12 @@ export class ProjectView extends ItemView {
 
   private handleFilterMutation(): void {
     this.syncHeader()
-    void this.persistFilter()
+    this.filterChanged()
     this.refreshSubview()
   }
 
   private handleSavedViewSelect(id: string | null): void {
+    this.page = null
     if (!this.projectScope) return
     if (id === null) {
       this.query.filter = makeDefaultFilter()
@@ -1557,7 +1662,10 @@ export class ProjectView extends ItemView {
           }),
           this.keyScope,
           fields,
-          () => (phone ? this.handlePhoneTableFields(fields) : this.handleFieldsChange())
+          () => (phone ? this.handlePhoneTableFields(fields) : this.handleFieldsChange()),
+          () => this.tableGroup,
+          () => this.filterChanged(),
+          this.host
         )
         if (savedTableScrollTop !== null) table.setPendingScrollTop(savedTableScrollTop)
         this.subview = table
@@ -1578,7 +1686,8 @@ export class ProjectView extends ItemView {
           (zoom) => {
             this.zoom = zoom
             this.rememberZoom()
-          }
+          },
+          this.host
         )
         if (savedGanttScroll) gantt.setPendingScroll(savedGanttScroll)
         if (savedGanttLabelWidth !== null) gantt.setLabelWidth(savedGanttLabelWidth)
@@ -1595,7 +1704,8 @@ export class ProjectView extends ItemView {
           this.sort,
           this.group,
           this.fields,
-          (anchor) => this.openGroup(anchor)
+          (anchor) => this.openGroup(anchor),
+          this.host
         )
         break
     }

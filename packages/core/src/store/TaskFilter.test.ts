@@ -323,3 +323,31 @@ describe('bestConditionToDrop', () => {
     expect(bestConditionToDrop(tasks, q, ctx)).toBeNull()
   })
 })
+
+describe('family', () => {
+  const tree = [
+    task({
+      id: 'plan',
+      title: 'Pilot',
+      subtasks: [
+        task({
+          id: 'meet',
+          type: 'meeting',
+          subtasks: [task({ id: 'notes' }), task({ id: 'old', archived: true })]
+        }),
+        task({ id: 'other' })
+      ]
+    }),
+    task({ id: 'alone' })
+  ]
+  const meetings = query([{ field: 'type', op: 'any', value: ['meeting'] }])
+  const ids = (q: TaskQuery): string[] => applyTaskFilterFlat(flattenTasks(tree), q, ctx).map((f) => f.task.id)
+
+  it('shows only the matches without it', () => {
+    expect(ids(meetings)).toEqual(['meet'])
+  })
+
+  it('adds the task above a match and the open tasks under it, in tree order', () => {
+    expect(ids({ ...meetings, filter: { ...meetings.filter, family: true } })).toEqual(['plan', 'meet', 'notes'])
+  })
+})
