@@ -119,8 +119,16 @@ export class ProjectScope {
     return scopeKey(this.spec)
   }
 
-  /** Where a new task goes, and whose settings stand in for the group's. */
+  /**
+   * Where a new task goes, and whose settings stand in for the group's. A subtree is
+   * headed by its root even where the loaded projects sort a sub-project ahead of it.
+   */
   get primary(): Project | null {
+    if (this.spec.kind === 'subtree') {
+      const rootPath = this.spec.path
+      const root = this.projects.find((project) => project.filePath === rootPath)
+      if (root) return root
+    }
     return this.projects[0] ?? null
   }
 
