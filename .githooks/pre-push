@@ -1,0 +1,41 @@
+#!/bin/sh
+# pre-push: run /simplify over the branch's changes first.
+# Enable with: git config core.hooksPath .githooks
+# Skip with: SKIP_SIMPLIFY=1 git push
+
+base=origin/cadence-ux
+git rev-parse -q --verify "$base" >/dev/null || base=origin/main
+head=$(git rev-parse HEAD)
+zero=0000000000000000000000000000000000000000
+pushes_head=
+
+while read -r _ local_sha _ _; do
+  [ "$local_sha" = "$head" ] && pushes_head=1
+done
+
+[ -n "$SKIP_SIMPLIFY" ] || [ -z "$pushes_head" ] && exit 0
+git diff --quiet "$base"...HEAD && exit 0
+
+marker="$(git rev-parse --git-dir)/simplified"
+[ "$(cat "$marker" 2>/dev/null)" = "$head" ] && exit 0
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "pre-push: commit or stash your changes first, so /simplify's edits stand apart." >&2
+  exit 1
+fi
+if ! command -v claude >/dev/null; then
+  echo "pre-push: claude not found. Install Claude Code, or push with SKIP_SIMPLIFY=1." >&2
+  exit 1
+fi
+
+echo "pre-push: running /simplify over $base...HEAD (a few minutes)" >&2
+env -u CLAUDECODE claude -p "/simplify the changes on this branch (git diff $base...HEAD). Edit the working tree only; do not commit or push." \
+  --permission-mode acceptEdits \
+  --allowedTools "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git status:*)" \
+  </dev/null >&2 || { echo "pre-push: /simplify failed." >&2; exit 1; }
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "pre-push: /simplify changed files. Review them (git diff), commit, and push again." >&2
+  exit 1
+fi
+echo "$head" > "$marker"
