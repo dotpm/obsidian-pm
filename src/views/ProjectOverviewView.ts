@@ -1,4 +1,4 @@
-import { ButtonComponent, Menu, Component, ItemView, MarkdownRenderer, WorkspaceLeaf } from 'obsidian'
+import { ButtonComponent, Menu, Component, ItemView, Keymap, MarkdownRenderer, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
 import { addTabPageItems, refreshTabTitle } from '#ui/tab'
 import {
@@ -293,7 +293,16 @@ export class ProjectOverviewView extends ItemView {
   private renderDescription(parent: HTMLElement, project: Project): void {
     const section = this.section(parent, t('common.description'))
     const body = section.createDiv('pm-overview-description')
+    body.addEventListener('click', (e) => this.openDescriptionLink(e, project))
     void this.hydrateDescription(project, body)
+  }
+
+  /** Rendered markdown leaves note links inert in a custom view, so open them here. */
+  private openDescriptionLink(e: MouseEvent, project: Project): void {
+    const link = (e.target as HTMLElement).closest('a.internal-link')
+    if (!link) return
+    e.preventDefault()
+    void this.app.workspace.openLinkText(link.getAttribute('data-href') ?? '', project.filePath, Keymap.isModEvent(e))
   }
 
   private async hydrateDescription(project: Project, host: HTMLElement): Promise<void> {
