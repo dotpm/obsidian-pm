@@ -56,7 +56,9 @@ export class HttpApi implements DomainApi {
   private readonly send: (request: Request) => Promise<Response>
 
   constructor(options: HttpApiOptions) {
-    this.baseUrl = options.baseUrl.replace(/\/+$/, '')
+    let baseUrl = options.baseUrl
+    while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1)
+    this.baseUrl = baseUrl
     this.token = options.token
     this.send = options.fetch
   }

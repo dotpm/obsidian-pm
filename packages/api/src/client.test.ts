@@ -19,7 +19,7 @@ describe('HttpApi', () => {
       authorize: (token) => (token === TOKEN ? host : null)
     })
     api = new HttpApi({
-      baseUrl: 'http://127.0.0.1:27140/',
+      baseUrl: 'http://127.0.0.1:27140//',
       token: TOKEN,
       fetch: async (request) => {
         seen.push(request)
