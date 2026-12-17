@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed links to notes in a project's description not opening from the project overview
 - Fixed table columns shifting left instead of widening when dragging a column edge to the right
 - Fixed resized table columns snapping back narrower when the table is wider than the view
 - Fixed table keyboard shortcuts firing while typing in a table cell in a pop-out window
