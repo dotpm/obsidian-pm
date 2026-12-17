@@ -10,9 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The task name column in the table can now be resized
+- Note links in project and task descriptions can now be middle-clicked to open in a new tab
+- Added page previews on hover for note links in project descriptions and tasks opened in a tab
 
 ### Fixed
 
+- Fixed links to local files not opening from a project's description
 - Fixed links to notes in a project's description not opening from the project overview
 - Fixed table columns shifting left instead of widening when dragging a column edge to the right
 - Fixed resized table columns snapping back narrower when the table is wider than the view

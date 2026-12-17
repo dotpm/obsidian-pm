@@ -1,6 +1,16 @@
-import { ButtonComponent, Menu, Component, ItemView, Keymap, MarkdownRenderer, WorkspaceLeaf } from 'obsidian'
+import {
+  ButtonComponent,
+  Menu,
+  Component,
+  type HoverParent,
+  type HoverPopover,
+  ItemView,
+  MarkdownRenderer,
+  WorkspaceLeaf
+} from 'obsidian'
 import type PMPlugin from '#main'
 import { addTabPageItems, refreshTabTitle } from '#ui/tab'
+import { handleMarkdownLinks } from '#ui/markdownLinks'
 import {
   type Project,
   type ResolvedProjectConfig,
@@ -55,7 +65,8 @@ interface Rollup {
   latestDue: string
 }
 
-export class ProjectOverviewView extends ItemView {
+export class ProjectOverviewView extends ItemView implements HoverParent {
+  hoverPopover: HoverPopover | null = null
   plugin: PMPlugin
   private state: ProjectOverviewState = {}
   private project: Project | null = null
@@ -293,16 +304,8 @@ export class ProjectOverviewView extends ItemView {
   private renderDescription(parent: HTMLElement, project: Project): void {
     const section = this.section(parent, t('common.description'))
     const body = section.createDiv('pm-overview-description')
-    body.addEventListener('click', (e) => this.openDescriptionLink(e, project))
+    handleMarkdownLinks(body, { app: this.app, sourcePath: project.filePath, hoverParent: this })
     void this.hydrateDescription(project, body)
-  }
-
-  /** Rendered markdown leaves note links inert in a custom view, so open them here. */
-  private openDescriptionLink(e: MouseEvent, project: Project): void {
-    const link = (e.target as HTMLElement).closest('a.internal-link')
-    if (!link) return
-    e.preventDefault()
-    void this.app.workspace.openLinkText(link.getAttribute('data-href') ?? '', project.filePath, Keymap.isModEvent(e))
   }
 
   private async hydrateDescription(project: Project, host: HTMLElement): Promise<void> {
