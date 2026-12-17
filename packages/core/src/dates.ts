@@ -39,7 +39,7 @@ const DATE_TOKENS: Record<string, (date: Temporal.PlainDate) => string> = {
 }
 
 /** Text in square brackets is kept as written. */
-const DATE_PATTERN = /\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd/g
+const DATE_PATTERN = /\[([^[\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd/g
 
 function formatPlainDate(iso: string, options: Intl.DateTimeFormatOptions): string {
   const date = parsePlainDate(iso)

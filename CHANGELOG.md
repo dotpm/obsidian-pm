@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed views opened with sub-projects taking their title and new tasks from a sub-project
 - Fixed links to local files not opening from a project's description
 - Fixed links to notes in a project's description not opening from the project overview
 - Fixed table columns shifting left instead of widening when dragging a column edge to the right
