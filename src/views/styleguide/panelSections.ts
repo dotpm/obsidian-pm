@@ -286,5 +286,5 @@ export function renderPanelSections({ section, row }: GalleryLayout): void {
   })
   renderProjectFieldsPanel(frame(projectFieldsRow, 260), { shown: ['due', 'progress', 'tasks'], onChange: noop })
 
-  if (activeDocument.activeElement instanceof HTMLElement) activeDocument.activeElement.blur()
+  if (activeDocument.activeElement?.instanceOf(HTMLElement)) activeDocument.activeElement.blur()
 }
