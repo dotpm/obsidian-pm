@@ -115,7 +115,7 @@ export function renderTable(ctx: TableContext): void {
     ctx.onSelectionChange()
   })
 
-  hrow.createEl('th').setCssStyles({ width: '32px' })
+  hrow.createEl('th', { cls: 'pm-table-cell-expand' })
   const sortableHeaders: { key: SortKey; th: HTMLElement }[] = []
   const paintSortIndicators = () => {
     for (const { key, th } of sortableHeaders) {
@@ -138,7 +138,7 @@ export function renderTable(ctx: TableContext): void {
     const width = columnWidth(ctx.fields, id)
     const titleMin = id === 'title' ? ctx.fields.table?.widths?.title : undefined
     if (width !== undefined) th.setCssStyles({ width: `${width}px`, minWidth: `${width}px` })
-    else th.setCssStyles({ width: 'auto', minWidth: titleMin === undefined ? '' : `${titleMin}px` })
+    else if (titleMin !== undefined) th.setCssStyles({ minWidth: `${titleMin}px` })
     const key = SORT_KEYS.find((k) => k === id)
     if (key) {
       th.addClass('pm-table-th-sortable')
@@ -169,8 +169,7 @@ export function renderTable(ctx: TableContext): void {
   paintSortIndicators()
 
   // Actions column, which must stay last.
-  const actionsTh = hrow.createEl('th')
-  actionsTh.setCssStyles({ width: '40px' })
+  hrow.createEl('th', { cls: 'pm-table-cell-actions' })
 
   ctx.state.tableBody = table.createEl('tbody')
   fillTableBody(ctx)
@@ -324,7 +323,7 @@ function computeWindow(state: TableState): { start: number; end: number } {
   const wrapper = state.wrapper
   if (!wrapper) return { start: 0, end: state.visibleRows.length }
   const thead = wrapper.querySelector('thead')
-  const headerHeight = thead instanceof HTMLElement ? thead.offsetHeight : 0
+  const headerHeight = thead?.instanceOf(HTMLElement) ? thead.offsetHeight : 0
   const scrollTop = Math.max(0, wrapper.scrollTop - headerHeight)
   const viewHeight = wrapper.clientHeight || 600
 
@@ -406,9 +405,9 @@ export function updateSelectCheckboxes(state: TableState): void {
 export function handleTableKeyDown(e: KeyboardEvent, ctx: TableContext): void {
   const active = activeDocument.activeElement
   const isInput =
-    active instanceof HTMLInputElement ||
-    active instanceof HTMLTextAreaElement ||
-    (active instanceof HTMLElement && active.contentEditable === 'true')
+    active?.instanceOf(HTMLInputElement) ||
+    active?.instanceOf(HTMLTextAreaElement) ||
+    (active?.instanceOf(HTMLElement) && active.contentEditable === 'true')
 
   if (e.key === 'Escape') {
     if (isInput) {

@@ -12,6 +12,11 @@ export class Notice {
   hide(): void {}
 }
 
+export const Keymap = {
+  isModEvent: (event?: MouseEvent | null): 'tab' | false =>
+    event && (event.button === 1 || event.ctrlKey || event.metaKey) ? 'tab' : false
+}
+
 export function setIcon(): void {}
 
 export function getIcon(): SVGSVGElement | null {
