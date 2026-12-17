@@ -324,8 +324,10 @@ describe('VaultIndex', () => {
       index.register(fakePlugin())
       expect(index.dependentsMap().get('t2')).toBeUndefined()
 
+      const one = vault.getAbstractFileByPath('A_tasks/one.md')
+      if (!(one instanceof TFile)) throw new Error('expected A_tasks/one.md')
       await vault.modify(
-        expectDefined(vault.getAbstractFileByPath('A_tasks/one.md') as TFile | null),
+        one,
         `---\npm-task: true\nid: t1\nprojectId: p1\ntitle: One\nstatus: todo\ndependencies:\n  - t2\n---\n`
       )
 
@@ -405,7 +407,8 @@ describe('VaultIndex', () => {
       await vault.create('People/Jane.md', '---\ncolor: "#c47070"\n---\n')
       expect(calls).toBe(1)
 
-      const jane = expectDefined(vault.getAbstractFileByPath('People/Jane.md') as TFile | null)
+      const jane = vault.getAbstractFileByPath('People/Jane.md')
+      if (!(jane instanceof TFile)) throw new Error('expected People/Jane.md')
       await vault.modify(jane, '---\ncolor: "#c47070"\nrole: Design\n---\n')
       expect(calls).toBe(1)
 
