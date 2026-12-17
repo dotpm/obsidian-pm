@@ -135,12 +135,15 @@ describe('ProjectScope', () => {
     expect(scope.isMulti).toBe(true)
   })
 
-  it('heads a subtree with its root, even when a sub-project sorts ahead of it', () => {
-    // loadProjects sorts by title, so "Alpha" (a sub-project) arrives before its root "Beta"
+  it('heads a subtree with its root, even when a sub-project sorts ahead of it', async () => {
+    await store.updateProject(beta, { config: { statuses: SHIPPED } })
     const scope = new ProjectScope({ kind: 'subtree', path: beta.filePath }, [alpha, beta], store)
+    expect(scope.projects).toEqual([beta, alpha])
     expect(scope.primary).toBe(beta)
     expect(scope.label()).toContain('Beta')
     expect(scope.label()).not.toContain('Alpha')
+    expect(scope.tasks().map((t) => t.title)).toEqual(['Beta one', 'Alpha one'])
+    expect(scope.config.statuses[0].id).toBe('shipped')
   })
 
   it('merges palettes across projects, the primary first', async () => {

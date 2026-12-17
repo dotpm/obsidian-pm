@@ -95,11 +95,17 @@ export class ProjectScope {
   /** Resolving a config walks the project's tasks, so a row-by-row render can't repeat it. */
   private configs = new Map<string, ResolvedProjectConfig>()
 
+  /** In the order the views show them: a subtree's root first, then the rest as loaded. */
+  readonly projects: Project[]
+
   constructor(
     readonly spec: ScopeSpec,
-    readonly projects: Project[],
+    projects: Project[],
     private store: TaskSource
-  ) {}
+  ) {
+    const root = spec.kind === 'subtree' ? projects.find((project) => project.filePath === spec.path) : undefined
+    this.projects = root ? [root, ...projects.filter((project) => project !== root)] : projects
+  }
 
   /** Drops the resolved configs, for when a palette changed under a live view. */
   invalidate(): void {
@@ -119,16 +125,8 @@ export class ProjectScope {
     return scopeKey(this.spec)
   }
 
-  /**
-   * Where a new task goes, and whose settings stand in for the group's. A subtree is
-   * headed by its root even where the loaded projects sort a sub-project ahead of it.
-   */
+  /** Where a new task goes, and whose settings stand in for the group's. */
   get primary(): Project | null {
-    if (this.spec.kind === 'subtree') {
-      const rootPath = this.spec.path
-      const root = this.projects.find((project) => project.filePath === rootPath)
-      if (root) return root
-    }
     return this.projects[0] ?? null
   }
 
