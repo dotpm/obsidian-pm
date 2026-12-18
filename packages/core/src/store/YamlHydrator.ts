@@ -16,8 +16,7 @@ import type {
   SortRule,
   StatusConfig,
   Task,
-  ViewFields,
-  ViewMode
+  ViewFields
 } from '../types'
 import {
   CUSTOM_FIELD_TYPES,
@@ -30,7 +29,8 @@ import {
   MAX_SORT_RULES,
   makeTask,
   PRIORITY_ICON_SETS,
-  SORT_KEYS
+  SORT_KEYS,
+  VIEW_MODES
 } from '../types'
 import { readColor } from '../utils'
 import { t } from '../i18n'
@@ -165,12 +165,10 @@ export function hydrateGroup(raw: unknown): GroupState {
   return group
 }
 
-const FIELD_MODES: ViewMode[] = ['table', 'gantt', 'kanban']
-
 export function hydrateFields(raw: unknown): ViewFields {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const fields: ViewFields = {}
-  for (const mode of FIELD_MODES) {
+  for (const mode of VIEW_MODES) {
     const entry = r[mode]
     if (!entry || typeof entry !== 'object') continue
     const e = entry as Record<string, unknown>
@@ -202,8 +200,7 @@ export function hydrateSavedViews(raw: unknown[]): SavedView[] {
     .map((r) => {
       const v = r as Record<string, unknown>
       const viewMode = v.viewMode
-      const validViewMode: ViewMode | undefined =
-        viewMode === 'table' || viewMode === 'gantt' || viewMode === 'kanban' ? viewMode : undefined
+      const validViewMode = VIEW_MODES.find((mode) => mode === viewMode)
       const granularity = GANTT_GRANULARITIES.find((g) => g === v.ganttGranularity)
       return {
         id: (v.id as string) ?? '',
@@ -326,9 +323,8 @@ function hydrateProjectConfig(raw: unknown): ProjectConfig | undefined {
   }
   const hidden = stringList(r.hiddenCustomFields)
   if (hidden.length) config.hiddenCustomFields = hidden
-  if (r.defaultView === 'table' || r.defaultView === 'gantt' || r.defaultView === 'kanban') {
-    config.defaultView = r.defaultView
-  }
+  const defaultView = VIEW_MODES.find((mode) => mode === r.defaultView)
+  if (defaultView) config.defaultView = defaultView
   if (typeof r.autoSchedule === 'boolean') config.autoSchedule = r.autoSchedule
   if (typeof r.pullForwardOnEarlyFinish === 'boolean') config.pullForwardOnEarlyFinish = r.pullForwardOnEarlyFinish
   if (typeof r.autoArchiveDays === 'number' && Number.isFinite(r.autoArchiveDays) && r.autoArchiveDays >= 0) {
