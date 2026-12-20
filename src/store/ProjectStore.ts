@@ -115,6 +115,13 @@ export class TaskFileNameConflictError extends Error {
   }
 }
 
+export class ProjectNameConflictError extends Error {
+  constructor(title: string) {
+    super(t('store.projectExists', { title }))
+    this.name = 'ProjectNameConflictError'
+  }
+}
+
 export class UnreadableNoteError extends Error {
   constructor(public readonly path: string) {
     super(t('store.unreadableNote', { file: fileNameFromPath(path) }))
@@ -670,30 +677,43 @@ export class ProjectStore implements TaskSource {
   /** Patch-only, so the editor's stale draft can't overwrite fields it didn't change. */
   async updateProject(project: Project, patch: ProjectPatch): Promise<void> {
     const previousPath = project.filePath
+    const renameTo = patch.title === undefined ? null : this.renameTarget(previousPath, patch.title)
     Object.assign(project, patch)
     if (patch.description !== undefined) this.hydratedBodies.add(project)
-    if (patch.title !== undefined) await this.renameProjectFile(project, previousPath)
+    if (renameTo) await this.renameProjectFile(previousPath, renameTo)
     await this.saveProject(project)
   }
 
-  /** A title edited in the settings view takes the note, and the folder it owns, with it. */
-  private async renameProjectFile(project: Project, currentPath: string): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(currentPath)
-    if (!(file instanceof TFile)) return
-    const desiredBasename = sanitizeFileName(project.title)
-    if (!desiredBasename) return
+  /**
+   * Where a new title moves the project note, or null when the file name stays. The note
+   * takes the folder it owns with it, so a title whose note or folder name another note
+   * or folder already holds is refused before anything changes.
+   */
+  private renameTarget(currentPath: string, title: string): string | null {
+    if (!(this.app.vault.getAbstractFileByPath(currentPath) instanceof TFile)) return null
+    const desiredBasename = sanitizeFileName(title)
+    if (!desiredBasename) return null
     const dir = folderOf(currentPath)
     const target = normalizePath(dir ? `${dir}/${desiredBasename}.md` : `${desiredBasename}.md`)
-    if (target === currentPath || findIgnoringCase(this.app, target)) return
+    if (target === currentPath) return null
+    const existing = findIgnoringCase(this.app, target)
+    if (existing && existing.path !== currentPath) throw new ProjectNameConflictError(title)
+    // The same note under different capitals, which the filesystem may not tell apart.
+    if (existing) return null
 
-    // The note takes its folder with it; skip the whole rename if that folder's new
-    // name is already taken, rather than leaving the note and its folder mismatched.
     const own = projectFolderOf(this.app, currentPath)
     if (own) {
       const folderTarget = normalizePath(`${folderOf(own)}/${desiredBasename}`)
-      if (folderTarget !== own && findIgnoringCase(this.app, folderTarget)) return
+      const folder = findIgnoringCase(this.app, folderTarget)
+      if (folder && folder.path !== own) throw new ProjectNameConflictError(title)
     }
+    return target
+  }
 
+  /** A title edited in the settings view takes the note, and the folder it owns, with it. */
+  private async renameProjectFile(currentPath: string, target: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(currentPath)
+    if (!(file instanceof TFile)) return
     const oldTaskFolder = projectTaskFolder(this.app, currentPath)
     this.markSelfWrite(currentPath)
     this.markSelfWrite(target)
@@ -924,7 +944,7 @@ export class ProjectStore implements TaskSource {
 
   async createProject(title: string, folder: string, patch?: ProjectPatch): Promise<Project> {
     const filePath = projectFilePath(title, folder)
-    if (findIgnoringCase(this.app, filePath)) throw new Error(t('store.projectExists', { title }))
+    if (findIgnoringCase(this.app, filePath)) throw new ProjectNameConflictError(title)
     const project = makeProject(title, filePath)
     if (patch) Object.assign(project, patch)
     await this.saveProject(project)
@@ -1183,7 +1203,7 @@ export class ProjectStore implements TaskSource {
     const dir = folderOf(projectFolderOf(this.app, source.filePath) ?? source.filePath)
     const filePath = projectFilePath(title, dir)
     if (findIgnoringCase(this.app, filePath) || findIgnoringCase(this.app, folderOf(filePath))) {
-      throw new Error(t('store.projectExists', { title }))
+      throw new ProjectNameConflictError(title)
     }
 
     await this.loadProjectBody(source)

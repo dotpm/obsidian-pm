@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Note links in project and task descriptions can now be middle-clicked to open in a new tab
 - Added page previews on hover for note links in project descriptions and tasks opened in a tab
 
+### Changed
+
+- Renaming a project to a name already in use is now refused with a message ([#409](https://github.com/dotpm/obsidian-pm/issues/409))
+
 ### Fixed
 
 - Fixed views opened with sub-projects taking their title and new tasks from a sub-project
