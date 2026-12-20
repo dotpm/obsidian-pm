@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed resized table columns snapping back narrower when the table is wider than the view
 - Fixed table keyboard shortcuts firing while typing in a table cell in a pop-out window
 - Fixed the project overview leaving sub-project tasks out of its progress, counts, and time ([#425](https://github.com/dotpm/obsidian-pm/issues/425))
+- Fixed archiving or unarchiving a task failing when another task already used its title ([#414](https://github.com/dotpm/obsidian-pm/issues/414))
 
 ## [2.6.0] - 2026-10-06
 
