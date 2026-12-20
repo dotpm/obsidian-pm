@@ -37,8 +37,7 @@ export function projectListItems(plugin: PMPlugin): ProjectListItem[] {
   const showArchived = plugin.settings.showArchivedProjects
   const itemOf = (ref: ProjectRef): ProjectListItem => {
     const children = index.childRefs(ref.path, showArchived)
-    const { total, done } = children.length ? index.rollupCounts(ref) : index.counts(ref)
-    const { overdue, latestDue } = children.length ? index.rollupDueSummary(ref) : index.dueSummary(ref)
+    const { total, done, overdue, latestDue } = index.rollupSummary(ref)
     return {
       path: ref.path,
       title: ref.title,

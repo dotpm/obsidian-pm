@@ -705,7 +705,7 @@ export class ProjectView extends ItemView {
         color: ref.color,
         parent,
         folder,
-        taskCount: index.counts(ref).total
+        taskCount: index.summary(ref).total
       })
       for (const child of index.childRefs(ref.path)) add(child, ref.path, folder)
     }

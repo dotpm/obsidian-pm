@@ -17,7 +17,6 @@ import {
   type Task,
   collectAllTags,
   flattenTasks,
-  totalLoggedHours,
   Temporal,
   formatDateLong,
   parsePlainDate,
@@ -28,7 +27,7 @@ import {
   t,
   tn
 } from '@dotpm/core'
-import { personKeyer, type ProjectRef } from '#store'
+import { personKeyer, type ProjectRef, type ProjectTotals } from '#store'
 import {
   safeAsync,
   Avatar,
@@ -56,15 +55,6 @@ export interface ProjectOverviewState {
 
 const MAX_TAGS = 8
 
-interface Rollup {
-  total: number
-  done: number
-  overdue: number
-  logged: number
-  estimate: number
-  latestDue: string
-}
-
 export class ProjectOverviewView extends ItemView implements HoverParent {
   hoverPopover: HoverPopover | null = null
   plugin: PMPlugin
@@ -72,8 +62,8 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
   private project: Project | null = null
   private description = new Component()
   private container!: HTMLElement
-  /** Parent and sub-projects as last drawn, so an unrelated index change doesn't repaint. */
-  private treeSignature = ''
+  /** Parent, sub-projects and task totals as last drawn, so an unrelated index change doesn't repaint. */
+  private signature = ''
 
   constructor(leaf: WorkspaceLeaf, plugin: PMPlugin) {
     super(leaf)
@@ -124,7 +114,7 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     this.register(this.plugin.index.onNoteColorChange(() => this.render()))
     this.register(
       this.plugin.index.onChange(() => {
-        if (this.project && this.treeSignature !== this.signTree(this.project)) this.render()
+        if (this.project && this.signature !== this.sign(this.project)) this.render()
       })
     )
     return Promise.resolve()
@@ -156,13 +146,13 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     const project = this.project
     if (!project) return
     this.container.empty()
-    this.treeSignature = this.signTree(project)
+    this.signature = this.sign(project)
 
     const config = this.plugin.store.configFor(project)
     const tasks = flattenTasks(project.tasks)
       .map((entry) => entry.task)
       .filter((task) => !task.archived)
-    const rollup = summarize(tasks, config)
+    const rollup = this.totals(project)
 
     this.renderBreadcrumbs(project)
     this.renderArchivedBanner(project)
@@ -178,12 +168,29 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     this.renderProperties(side, project, tasks, rollup)
   }
 
-  private signTree(project: Project): string {
-    const parent = this.plugin.index.parentOf(project.filePath)?.path ?? ''
-    const archived = this.plugin.index.isArchived(project.filePath) ? 'archived' : ''
-    return `${parent}|${archived}|${this.children(project)
-      .map((child) => child.path)
-      .join(',')}`
+  private sign(project: Project): string {
+    const { index } = this.plugin
+    return JSON.stringify([
+      index.parentOf(project.filePath)?.path ?? '',
+      index.isArchived(project.filePath),
+      this.totals(project),
+      this.children(project).map((child) => {
+        const { total, done } = index.rollupSummary(child)
+        return [child.path, index.isArchived(child.path), total, done]
+      })
+    ])
+  }
+
+  /** Counted across the project and its sub-projects, the way its row in the project list counts them. */
+  private totals(project: Project): ProjectTotals {
+    const ref = this.plugin.index.projectRef(project.filePath)
+    if (!ref) return { total: 0, done: 0, overdue: 0, latestDue: '', logged: 0, estimate: 0 }
+    const totals = this.plugin.index.rollupSummary(ref)
+    return {
+      ...totals,
+      logged: Math.round(totals.logged * 10) / 10,
+      estimate: Math.round(totals.estimate * 10) / 10
+    }
   }
 
   /** An archived project shows its sub-projects, which are archived with it; a live one shows the live ones. */
@@ -209,7 +216,7 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     }
   }
 
-  private renderHeader(project: Project, rollup: Rollup): void {
+  private renderHeader(project: Project, rollup: ProjectTotals): void {
     const header = this.container.createDiv('pm-overview-header')
     const tile = header.createDiv({ cls: 'pm-overview-icon' })
     tile.style.setProperty('--pm-overview-tint', project.color)
@@ -267,7 +274,7 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     bar.createSpan({ text: project.title })
   }
 
-  private renderMetrics(parent: HTMLElement, project: Project, rollup: Rollup): void {
+  private renderMetrics(parent: HTMLElement, project: Project, rollup: ProjectTotals): void {
     const percent = rollup.total ? (rollup.done / rollup.total) * 100 : 0
     const stats: MetricStat[] = [
       {
@@ -370,7 +377,7 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     if (children.length === 0) return
     const section = this.section(parent, t('overview.subProjectsHeading'))
     for (const child of children) {
-      const { total, done } = this.plugin.index.rollupCounts(child)
+      const { total, done } = this.plugin.index.rollupSummary(child)
       const row = section.createDiv('pm-overview-child')
       renderGlyph(row.createSpan({ cls: 'pm-overview-child-icon' }), { icon: child.icon, color: child.color })
       row.createSpan({ cls: 'pm-overview-child-title', text: child.title })
@@ -390,7 +397,7 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
     }
   }
 
-  private renderProperties(parent: HTMLElement, project: Project, tasks: Task[], rollup: Rollup): void {
+  private renderProperties(parent: HTMLElement, project: Project, tasks: Task[], rollup: ProjectTotals): void {
     const section = this.section(parent, t('overview.properties'))
     const list = section.createDiv('pm-overview-props')
     const prop = (label: string, empty: boolean, emptyText: string, fill: (value: HTMLElement) => void): void => {
@@ -459,23 +466,4 @@ export class ProjectOverviewView extends ItemView implements HoverParent {
       })
     }
   }
-}
-
-function summarize(tasks: Task[], config: ResolvedProjectConfig): Rollup {
-  const now = today()
-  const rollup: Rollup = { total: 0, done: 0, overdue: 0, logged: 0, estimate: 0, latestDue: '' }
-  for (const task of tasks) {
-    rollup.total++
-    rollup.logged += totalLoggedHours(task)
-    rollup.estimate += task.timeEstimate ?? 0
-    const complete = isTerminalStatus(task.status, config.statuses)
-    if (complete) rollup.done++
-    const due = parsePlainDate(task.due)
-    if (!due) continue
-    if (task.due > rollup.latestDue) rollup.latestDue = task.due
-    if (!complete && Temporal.PlainDate.compare(due, now) < 0) rollup.overdue++
-  }
-  rollup.logged = Math.round(rollup.logged * 10) / 10
-  rollup.estimate = Math.round(rollup.estimate * 10) / 10
-  return rollup
 }

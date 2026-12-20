@@ -5,7 +5,7 @@ export type { ImportNoteOptions, TaskSource } from './TaskSource'
 export { ProjectScope, resolveScopePaths, scopeKey, selectionSpec } from './ProjectScope'
 export type { ScopeSpec } from './ProjectScope'
 export { VaultIndex } from './VaultIndex'
-export type { ProjectRef, TaskRef } from './VaultIndex'
+export type { ProjectRef, ProjectTotals, TaskRef } from './VaultIndex'
 export {
   createPersonLink,
   createPersonNote,
