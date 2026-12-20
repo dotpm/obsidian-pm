@@ -1,5 +1,6 @@
-import { ButtonComponent, Menu, ItemView, WorkspaceLeaf } from 'obsidian'
+import { ButtonComponent, Menu, ItemView, Notice, WorkspaceLeaf } from 'obsidian'
 import type PMPlugin from '#main'
+import { ProjectNameConflictError } from '#store'
 import { addTabPageItems, refreshTabTitle } from '#ui/tab'
 import {
   type CustomFieldDef,
@@ -109,7 +110,13 @@ export class ProjectEditView extends ItemView {
   }
 
   private readonly save = safeAsync(async (patch: ProjectPatch) => {
-    if (this.project) await this.plugin.store.updateProject(this.project, patch)
+    if (!this.project) return
+    try {
+      await this.plugin.store.updateProject(this.project, patch)
+    } catch (e) {
+      if (!(e instanceof ProjectNameConflictError)) throw e
+      new Notice(e.message)
+    }
   })
 
   /** Sets or clears one override; the config goes away entirely when its last field clears. */
