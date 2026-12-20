@@ -1703,6 +1703,36 @@ describe('ProjectStore project folders', () => {
     expect(app.vault.getAbstractFileByPath('Projects/Beta/_tasks/card.md')).toBeInstanceOf(TFile)
   })
 
+  it('moves the folder once when the title is edited and the vault reports the rename mid-move', async () => {
+    const { store, app } = syncedStore()
+    const project = await store.createProject('Alpha', 'Projects')
+    const task = await addNamed(store, project, 'Card')
+    // Obsidian's moves finish on disk, and renameFile updates links, after the vault already shows the new path.
+    const tick = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 0))
+    const rename = app.vault.rename.bind(app.vault)
+    app.vault.rename = async (file, newPath) => {
+      await rename(file, newPath)
+      if (file instanceof TFolder) await tick()
+    }
+    const renameFile = app.fileManager.renameFile.bind(app.fileManager)
+    app.fileManager.renameFile = async (file, newPath) => {
+      await renameFile(file, newPath)
+      await tick()
+    }
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await store.updateProject(project, { title: 'Beta' })
+    await flush()
+    const logged = errors.mock.calls.length
+    errors.mockRestore()
+
+    expect(project.filePath).toBe('Projects/Beta/Beta.md')
+    expect(app.vault.getAbstractFileByPath('Projects/Alpha')).toBeNull()
+    expect(app.vault.getAbstractFileByPath('Projects/Beta/_tasks/card.md')).toBeInstanceOf(TFile)
+    expect(task.filePath).toBe('Projects/Beta/_tasks/card.md')
+    expect(logged).toBe(0)
+  })
+
   describe('a project loaded from the metadata cache and then renamed', () => {
     const renamedFromCache = async (): Promise<{ store: ProjectStore; app: App; project: Project; task: Task }> => {
       const { store: seed, app } = newIndexedStore()
