@@ -665,6 +665,60 @@ describe('ProjectStore archiving', () => {
     expect(child.archived).toBe(true)
     expect(child.filePath).toBe('Projects/Tree/_tasks/Archive/child.md')
   })
+
+  it('numbers a task archived under a name an archived task already holds', async () => {
+    const { store, vault } = newStore()
+    const project = await store.createProject('Ops', 'Projects')
+    const first = await addNamed(store, project, 'Weekly review')
+    await store.archiveTask(project, first.id)
+    const second = await addNamed(store, project, 'Weekly review')
+    const other = await addNamed(store, project, 'Other')
+
+    await store.archiveTasks(project, [second.id, other.id])
+
+    expect(first.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review.md')
+    expect(second.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review 1.md')
+    expect(other.filePath).toBe('Projects/Ops/_tasks/Archive/other.md')
+    for (const task of [first, second, other]) {
+      expect(task.archived).toBe(true)
+      expect(vault.getAbstractFileByPath(expectDefined(task.filePath))).not.toBeNull()
+    }
+
+    await store.updateTask(project, second.id, { description: 'Notes' })
+    expect(second.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review 1.md')
+  })
+
+  it('numbers a task unarchived under a name a live task already holds', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Ops', 'Projects')
+    const first = await addNamed(store, project, 'Weekly review')
+    await store.archiveTask(project, first.id)
+    const second = await addNamed(store, project, 'Weekly review')
+
+    await store.unarchiveTask(project, first.id)
+
+    expect(first.archived).toBe(false)
+    expect(first.filePath).toBe('Projects/Ops/_tasks/weekly-review 1.md')
+    expect(second.filePath).toBe('Projects/Ops/_tasks/weekly-review.md')
+  })
+
+  it('renumbers a numbered task instead of adding a second number', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Ops', 'Projects')
+    for (let round = 0; round < 2; round++) {
+      const a = await addNamed(store, project, 'Weekly review')
+      const b = await addNamed(store, project, 'Weekly review')
+      await store.archiveTasks(project, [a.id, b.id])
+    }
+    const live = await addNamed(store, project, 'Weekly review')
+    const numbered = await addNamed(store, project, 'Weekly review')
+    expect(numbered.filePath).toBe('Projects/Ops/_tasks/weekly-review 1.md')
+
+    await store.archiveTask(project, numbered.id)
+
+    expect(numbered.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review 4.md')
+    expect(live.filePath).toBe('Projects/Ops/_tasks/weekly-review.md')
+  })
 })
 
 describe('ProjectStore metadataCache fast path', () => {
