@@ -162,6 +162,9 @@ export class ProjectStore implements TaskSource {
   private selfWrites = new Map<string, number>()
   private static readonly SELF_WRITE_WINDOW_MS = 5000
 
+  /** Old note paths of project renames the store is making, whose folder it moves itself. */
+  private ownRenames = new Set<string>()
+
   private static readonly MAX_SCHEDULE_ROUNDS = 10
 
   constructor(
@@ -287,6 +290,7 @@ export class ProjectStore implements TaskSource {
 
   /** A renamed project note takes its folder, or failing that its task folder, with it. */
   private async followProjectRename(oldPath: string, newPath: string): Promise<void> {
+    if (this.ownRenames.has(oldPath)) return
     if (!this.projectCache.has(oldPath) && !this.isProjectNote(newPath)) return
     try {
       const oldTaskFolder = projectTaskFolder(this.app, oldPath)
@@ -693,9 +697,14 @@ export class ProjectStore implements TaskSource {
     const oldTaskFolder = projectTaskFolder(this.app, currentPath)
     this.markSelfWrite(currentPath)
     this.markSelfWrite(target)
-    await this.app.fileManager.renameFile(file, target)
-    const notePath = await keepProjectStorageWithNote(this.app, currentPath, target, (p) => this.markSelfWrite(p))
-    await this.rekeyProject(currentPath, notePath, oldTaskFolder)
+    this.ownRenames.add(currentPath)
+    try {
+      await this.app.fileManager.renameFile(file, target)
+      const notePath = await keepProjectStorageWithNote(this.app, currentPath, target, (p) => this.markSelfWrite(p))
+      await this.rekeyProject(currentPath, notePath, oldTaskFolder)
+    } finally {
+      this.ownRenames.delete(currentPath)
+    }
   }
 
   private async doSaveProject(project: Project): Promise<void> {
