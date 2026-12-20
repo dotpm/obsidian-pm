@@ -57,10 +57,32 @@ export interface TaskRef {
   dependencies: string[]
   assignees: string[]
   archived: boolean
+  /** Hours across the note's time logs. */
+  logged: number
+  /** Hours estimated, 0 when the note sets none. */
+  estimate: number
+}
+
+export interface ProjectTotals {
+  total: number
+  done: number
+  overdue: number
+  latestDue: string
+  logged: number
+  estimate: number
 }
 
 function str(raw: unknown, fallback = ''): string {
   return typeof raw === 'string' ? raw : fallback
+}
+
+function hours(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+}
+
+function loggedHours(raw: unknown): number {
+  if (!Array.isArray(raw)) return 0
+  return raw.reduce<number>((sum, log) => sum + hours((log as { hours?: unknown } | null)?.hours), 0)
 }
 
 interface ProjectTree {
@@ -258,41 +280,38 @@ export class VaultIndex {
     return out
   }
 
-  /** Tasks past due and the last date anything is due, without loading the project. */
-  dueSummary(ref: ProjectRef): { overdue: number; latestDue: string } {
+  /** A project's task totals, read from frontmatter without loading the project. */
+  summary(ref: ProjectRef): ProjectTotals {
     const complete = this.completeStatuses(ref)
     const now = today().toString()
-    let overdue = 0
-    let latestDue = ''
+    const totals: ProjectTotals = { total: 0, done: 0, overdue: 0, latestDue: '', logged: 0, estimate: 0 }
     for (const task of this.countableTasks(ref)) {
+      totals.total++
+      totals.logged += task.logged
+      totals.estimate += task.estimate
+      const finished = complete.has(task.status)
+      if (finished) totals.done++
       if (!task.due) continue
-      if (task.due > latestDue) latestDue = task.due
-      if (task.due < now && !complete.has(task.status)) overdue++
-    }
-    return { overdue, latestDue }
-  }
-
-  /** The same across a project and everything under it. */
-  rollupDueSummary(ref: ProjectRef): { overdue: number; latestDue: string } {
-    const totals = this.dueSummary(ref)
-    for (const descendant of this.descendantRefs(ref.path, this.isArchived(ref.path))) {
-      const summary = this.dueSummary(descendant)
-      totals.overdue += summary.overdue
-      if (summary.latestDue > totals.latestDue) totals.latestDue = summary.latestDue
+      if (task.due > totals.latestDue) totals.latestDue = task.due
+      if (task.due < now && !finished) totals.overdue++
     }
     return totals
   }
 
   /**
-   * Counts for a project and everything under it, for a program or portfolio card. A live
-   * project rolls up its live sub-projects; an archived one rolls up the whole subtree.
+   * The same across a project and everything under it. A live project rolls up its live
+   * sub-projects; an archived one rolls up the whole subtree.
    */
-  rollupCounts(ref: ProjectRef): { total: number; done: number } {
-    const totals = this.counts(ref)
+  rollupSummary(ref: ProjectRef): ProjectTotals {
+    const totals = this.summary(ref)
     for (const descendant of this.descendantRefs(ref.path, this.isArchived(ref.path))) {
-      const counts = this.counts(descendant)
-      totals.total += counts.total
-      totals.done += counts.done
+      const summary = this.summary(descendant)
+      totals.total += summary.total
+      totals.done += summary.done
+      totals.overdue += summary.overdue
+      totals.logged += summary.logged
+      totals.estimate += summary.estimate
+      if (summary.latestDue > totals.latestDue) totals.latestDue = summary.latestDue
     }
     return totals
   }
@@ -340,18 +359,6 @@ export class VaultIndex {
       tasks.push(task)
     }
     return tasks
-  }
-
-  /** Task totals for a project row, without loading the project. */
-  counts(ref: ProjectRef): { total: number; done: number } {
-    const complete = this.completeStatuses(ref)
-    let total = 0
-    let done = 0
-    for (const task of this.countableTasks(ref)) {
-      total++
-      if (complete.has(task.status)) done++
-    }
-    return { total, done }
   }
 
   /**
@@ -509,7 +516,9 @@ export class VaultIndex {
       completed: str(frontmatter.completed),
       dependencies: stringList(frontmatter.dependencies).map((raw) => refToId(this.app, raw, path)),
       assignees: stringList(frontmatter.assignees),
-      archived: path.split('/').at(-2) === 'Archive'
+      archived: path.split('/').at(-2) === 'Archive',
+      logged: loggedHours(frontmatter.timeLogs),
+      estimate: hours(frontmatter.timeEstimate)
     }
     this.tasks.set(path, ref)
     this.taskById.set(ref.id, ref)

@@ -258,7 +258,7 @@ export class LocalApi implements DomainApi {
   }
 
   private summary(ref: ProjectRef): ProjectSummary {
-    const counts = this.plugin.index.counts(ref)
+    const counts = this.plugin.index.summary(ref)
     return {
       id: ref.id,
       path: ref.path,

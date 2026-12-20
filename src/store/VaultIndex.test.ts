@@ -117,7 +117,7 @@ describe('VaultIndex', () => {
     const ref = expectDefined(index.projectRef('Projects/Roadmap.md'))
     // 'shipped' comes from this project's palette; 'done' keeps its global complete flag
     // because the project's palette does not redefine it.
-    expect(index.counts(ref)).toEqual({ total: 3, done: 2 })
+    expect(index.summary(ref)).toMatchObject({ total: 3, done: 2 })
   })
 
   it('counts a status the project palette redefines as open against its own flag', async () => {
@@ -127,7 +127,7 @@ describe('VaultIndex', () => {
     await vault.create('Projects/Roadmap_tasks/b.md', taskNote('t2', 'B', 'p1', 'done'))
     index.build()
 
-    expect(index.counts(expectDefined(index.projectRef('Projects/Roadmap.md')))).toEqual({ total: 2, done: 0 })
+    expect(index.summary(expectDefined(index.projectRef('Projects/Roadmap.md')))).toMatchObject({ total: 2, done: 0 })
   })
 
   it('counts against the global palette when the project defines none', async () => {
@@ -136,7 +136,7 @@ describe('VaultIndex', () => {
     await vault.create('Projects/Roadmap_tasks/b.md', taskNote('t2', 'B', 'p1', 'done'))
     index.build()
 
-    expect(index.counts(expectDefined(index.projectRef('Projects/Roadmap.md')))).toEqual({ total: 2, done: 1 })
+    expect(index.summary(expectDefined(index.projectRef('Projects/Roadmap.md')))).toMatchObject({ total: 2, done: 1 })
   })
 
   it('leaves archived tasks out of a project row', async () => {
@@ -146,8 +146,7 @@ describe('VaultIndex', () => {
     index.build()
 
     const ref = expectDefined(index.projectRef('Projects/Roadmap.md'))
-    expect(index.counts(ref)).toEqual({ total: 1, done: 0 })
-    expect(index.dueSummary(ref)).toEqual({ overdue: 1, latestDue: '2020-01-01' })
+    expect(index.summary(ref)).toMatchObject({ total: 1, done: 0, overdue: 1, latestDue: '2020-01-01' })
   })
 
   it('reads only the usable names from a hand-edited team member list', async () => {
@@ -172,8 +171,8 @@ describe('VaultIndex', () => {
     index.build()
 
     const ref = expectDefined(index.projectRef('Projects/Roadmap.md'))
-    expect(index.counts(ref)).toEqual({ total: 1, done: 0 })
-    expect(index.dueSummary(ref).overdue).toBe(1)
+    expect(index.summary(ref)).toMatchObject({ total: 1, done: 0 })
+    expect(index.summary(ref).overdue).toBe(1)
   })
 
   describe('nesting', () => {
@@ -230,8 +229,8 @@ describe('VaultIndex', () => {
       index.build()
 
       const root = expectDefined(index.projectRef('A.md'))
-      expect(index.counts(root)).toEqual({ total: 1, done: 1 })
-      expect(index.rollupCounts(root)).toEqual({ total: 3, done: 2 })
+      expect(index.summary(root)).toMatchObject({ total: 1, done: 1 })
+      expect(index.rollupSummary(root)).toMatchObject({ total: 3, done: 2 })
     })
 
     it('rolls overdue tasks and the last due date up through the subtree', async () => {
@@ -243,8 +242,39 @@ describe('VaultIndex', () => {
       index.build()
 
       const root = expectDefined(index.projectRef('A.md'))
-      expect(index.dueSummary(root)).toEqual({ overdue: 1, latestDue: '2020-01-05' })
-      expect(index.rollupDueSummary(root)).toEqual({ overdue: 2, latestDue: '2020-03-01' })
+      expect(index.summary(root)).toMatchObject({ overdue: 1, latestDue: '2020-01-05' })
+      expect(index.rollupSummary(root)).toMatchObject({ overdue: 2, latestDue: '2020-03-01' })
+    })
+
+    it('rolls logged and estimated hours up through the subtree', async () => {
+      const timed = (id: string, project: string, extra: string): string =>
+        taskNote(id, id, project).replace('---\n\n', `${extra}---\n\n`)
+      await vault.create('A.md', projectNote('p1', 'A'))
+      await vault.create(
+        'A_tasks/a.md',
+        timed('t1', 'p1', 'timeEstimate: 4\ntimeLogs:\n  - date: 2020-01-01\n    hours: 1.5\n')
+      )
+      await vault.create('B.md', projectNote('p2', 'B', 'parent: "[[A]]"\n'))
+      await vault.create('B_tasks/b.md', timed('t2', 'p2', 'timeEstimate: 2\ntimeLogs:\n  - hours: 1\n  - hours: 2\n'))
+      await vault.create('B_tasks/c.md', timed('t3', 'p2', 'timeEstimate: soon\ntimeLogs:\n  - hours: x\n  - oops\n'))
+      index.build()
+
+      const root = expectDefined(index.projectRef('A.md'))
+      expect(index.summary(root)).toMatchObject({ logged: 1.5, estimate: 4 })
+      expect(index.rollupSummary(root)).toMatchObject({ total: 3, logged: 4.5, estimate: 6 })
+    })
+
+    it('leaves an archived sub-project out of a live parent but not out of an archived one', async () => {
+      await vault.create('A.md', projectNote('p1', 'A'))
+      await vault.create('A_tasks/a.md', taskNote('t1', 'A1', 'p1'))
+      await vault.create('B.md', projectNote('p2', 'B', 'parent: "[[A]]"\narchived: true\n'))
+      await vault.create('B_tasks/b.md', taskNote('t2', 'B1', 'p2', 'done'))
+      await vault.create('C.md', projectNote('p3', 'C', 'parent: "[[B]]"\n'))
+      await vault.create('C_tasks/c.md', taskNote('t3', 'C1', 'p3'))
+      index.build()
+
+      expect(index.rollupSummary(expectDefined(index.projectRef('A.md')))).toMatchObject({ total: 1, done: 0 })
+      expect(index.rollupSummary(expectDefined(index.projectRef('B.md')))).toMatchObject({ total: 2, done: 1 })
     })
 
     it('leaves an archived project and its children out unless asked', async () => {
@@ -356,7 +386,7 @@ describe('VaultIndex', () => {
       const file = await vault.create('Projects/Roadmap_tasks/a.md', taskNote('t1', 'A', 'p1'))
       await vault.process(file, (c) => c.replace('status: todo', 'status: done'))
       const ref = expectDefined(index.projectRef('Projects/Roadmap.md'))
-      expect(index.counts(ref)).toEqual({ total: 1, done: 1 })
+      expect(index.summary(ref)).toMatchObject({ total: 1, done: 1 })
     })
 
     it('drops a note that stops being a project', async () => {
@@ -380,7 +410,7 @@ describe('VaultIndex', () => {
       await vault.rename(expectDefined(vault.getAbstractFileByPath('Projects/Roadmap.md')), 'Projects/Plan.md')
 
       expect(index.taskRefs('Projects/Plan.md').map((r) => r.id)).toEqual(['t1'])
-      expect(index.counts(expectDefined(index.projectRef('Projects/Plan.md')))).toEqual({ total: 1, done: 0 })
+      expect(index.summary(expectDefined(index.projectRef('Projects/Plan.md')))).toMatchObject({ total: 1, done: 0 })
     })
 
     it('follows the tasks of a renamed task folder', async () => {
