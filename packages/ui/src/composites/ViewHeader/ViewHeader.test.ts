@@ -31,9 +31,9 @@ import { openSavedViewsPopover, type SavedViewsProps } from './savedViewsPopover
 import type { BoardColumn } from '../../views/boardColumns'
 import { openSearchPopover, SearchBox } from './SearchBox'
 import { openSortPopover, type SortField } from './sortPopover'
-import type { TuneItem } from './tunePopover'
+
 import { openTuneSheet, type TuneSheetProps } from './tuneSheet'
-import { ViewHeader } from './ViewHeader'
+import { ViewHeader, type HeaderControl } from './ViewHeader'
 
 function noop(): void {}
 
@@ -799,6 +799,7 @@ describe('SearchBox', () => {
 
 describe('ViewHeader', () => {
   const LEVELS = ['pm-vh--icons', 'pm-vh--tuned', 'pm-vh--folded', 'pm-vh--tight', 'pm-vh--terse', 'pm-vh--bare']
+  const footer = { doneLabel: () => 'Show 3 tasks' }
 
   /** A header whose row fits once `fitsAt` is applied. */
   function mountHeader(fitsAt: string): ViewHeader {
@@ -813,7 +814,8 @@ describe('ViewHeader', () => {
   const applied = (header: ViewHeader): string[] => LEVELS.filter((level) => header.el.hasClass(level))
 
   it('steps through the compact levels until the row fits', () => {
-    const header = mountHeader('pm-vh--folded').setTuneItems(() => [])
+    const filter: HeaderControl = { slot: 'query', icon: 'list-filter', label: 'Filter', open: noop }
+    const header = mountHeader('pm-vh--folded').setControls([filter], footer)
     header.fit()
     expect(applied(header)).toEqual(['pm-vh--icons', 'pm-vh--tuned', 'pm-vh--folded'])
     expect(header.el.hasClass('pm-vh--measuring')).toBe(false)
@@ -834,17 +836,51 @@ describe('ViewHeader', () => {
     header.destroy()
   })
 
-  it('lists the controls with their state and opens the one picked from the Tune button', () => {
-    const onOpen = vi.fn<(anchor: HTMLElement) => void>()
-    const control = vi.fn<(parent: HTMLElement) => void>()
-    const items: TuneItem[][] = [
+  it('draws each control in its slot and brings its chip up to date on sync', () => {
+    const state = { count: 0, hidden: false }
+    const open = vi.fn<(anchor: HTMLElement) => void>()
+    const header = new ViewHeader(document.body).setControls(
       [
-        { icon: 'list-filter', label: 'Filter', state: '5', onOpen },
-        { icon: 'arrow-down-up', label: 'Sort', state: 'Priority +1', onOpen: noop }
+        { icon: 'table', label: 'View mode', open: noop },
+        {
+          slot: 'query',
+          icon: 'list-filter',
+          label: 'Filter',
+          open,
+          chip: (button) => button.setLabel('Filter').setBadge(state.count)
+        },
+        { slot: 'options', icon: 'calendar-check', label: 'Today', open: noop, hidden: () => state.hidden }
       ],
-      [{ icon: 'zoom-in', label: 'Zoom', control }]
-    ]
-    const header = new ViewHeader(document.body).setTuneItems(() => items)
+      footer
+    )
+    const filter = header.query.find('button')
+    const today = header.options.find('button')
+    expect(header.el.findAll('.pm-vh-query button, .pm-vh-options button')).toEqual([filter, today])
+    expect(today?.textContent).toBe('Today')
+    expect(today?.getAttribute('aria-label')).toBe('Today')
+    state.count = 3
+    state.hidden = true
+    header.sync()
+    expect(filter?.find('.pm-chip-btn-badge')?.textContent).toBe('3')
+    expect(today?.hasClass('pm-hidden')).toBe(true)
+    filter?.click()
+    expect(open).toHaveBeenCalledWith(filter)
+    header.destroy()
+  })
+
+  it('lists the controls with their state and opens the one picked from the Tune button', () => {
+    const open = vi.fn<(anchor: HTMLElement) => void>()
+    const render = vi.fn<(parent: HTMLElement) => () => void>(() => noop)
+    const header = new ViewHeader(document.body).setControls(
+      [
+        { slot: 'query', icon: 'list-filter', label: 'Filter', state: () => '5', open },
+        { slot: 'query', icon: 'arrow-down-up', label: 'Sort', state: () => 'Priority +1', open: noop },
+        { slot: 'query', icon: 'archive', label: 'Archived', open: noop, hidden: () => true },
+        { slot: 'options', icon: 'zoom-in', label: 'Zoom', render }
+      ],
+      footer
+    )
+    render.mockClear()
     header.tune.el.click()
     const rows = document.body.findAll('.pm-tune-pop .pm-pop-item')
     expect(
@@ -854,10 +890,22 @@ describe('ViewHeader', () => {
       ['Sort', 'Priority +1']
     ])
     expect(document.body.findAll('.pm-tune-pop .pm-pop-list').length).toBe(2)
-    expect(control).toHaveBeenCalledWith(document.body.find('.pm-tune-row'))
+    expect(render).toHaveBeenCalledWith(document.body.find('.pm-tune-row'))
     rows[0].click()
-    expect(onOpen).toHaveBeenCalledWith(header.tune.el)
+    expect(open).toHaveBeenCalledWith(header.tune.el)
     expect(document.body.find('.pm-tune-pop')).toBeNull()
+    header.destroy()
+  })
+
+  it('puts the extra actions behind the action chevron', () => {
+    const run = vi.fn<(anchor: HTMLElement) => void>()
+    const header = new ViewHeader(document.body).setAction({ icon: 'plus', label: 'Add task', run: noop }, [
+      { icon: 'diamond', label: 'Add milestone', run }
+    ])
+    header.actions.find('.pm-split-btn-menu')?.click()
+    expect(menuTitles()).toEqual(['Add milestone'])
+    document.body.find('.menu .menu-item')?.click()
+    expect(run).toHaveBeenCalledWith(header.actions.find('.pm-split-btn'))
     header.destroy()
   })
 })
@@ -923,30 +971,64 @@ describe('tune sheet', () => {
 
 describe('ViewHeader on a phone', () => {
   afterEach(() => setPlatform(domPlatform))
+  const phone = (): void => setPlatform({ ...domPlatform, isPhone: () => true })
 
-  it('lays out as two rows without measuring, and opens the sheet and the More menu', () => {
-    setPlatform({ ...domPlatform, isPhone: () => true })
-    const sheet = vi.fn<() => TuneSheetProps>(() => ({ tabs: [], doneLabel: () => 'Show 3 tasks' }))
-    const build = vi.fn<(menu: unknown, anchor: HTMLElement) => void>()
-    const header = new ViewHeader(document.body)
-      .setTuneItems(() => [])
-      .setTuneSheet(sheet)
-      .setMoreMenu(build)
+  it('lays out as two rows without measuring and opens a sheet with a tab per control that has one', () => {
+    phone()
+    const header = new ViewHeader(document.body).setControls(
+      [
+        { slot: 'query', icon: 'list-filter', label: 'Filter', open: noop, sheet: { render: (p) => p.createDiv('f') } },
+        { slot: 'query', icon: 'arrow-down-up', label: 'Sort', open: noop, sheet: { render: noop } },
+        { slot: 'query', icon: 'group', label: 'Group', open: noop, sheet: { render: noop }, hidden: () => true },
+        { slot: 'options', icon: 'calendar-check', label: 'Today', open: noop, more: true }
+      ],
+      { doneLabel: () => 'Show 3 tasks' }
+    )
     header.fit()
     expect(header.el.hasClass('pm-vh--phone')).toBe(true)
     expect(header.el.hasClass('pm-vh--icons')).toBe(false)
     header.tune.el.click()
-    expect(sheet).toHaveBeenCalled()
-    expect(document.body.find('.pm-pop--sheet .pm-tune-sheet')).not.toBeNull()
-    header.el.find('.pm-vh-more button')?.click()
-    expect(build).toHaveBeenCalledWith(expect.anything(), header.el.find('.pm-vh-more button'))
+    const tabs = document.body.findAll('.pm-pop--sheet .pm-tune-sheet-tab').map((tab) => tab.textContent)
+    expect(tabs).toEqual(['Filter', 'Sort'])
+    expect(document.body.find('.pm-pop--sheet .f')).not.toBeNull()
+    expect(document.body.find('.pm-tune-sheet-done')?.textContent).toBe('Show 3 tasks')
     header.destroy()
   })
 
-  it('has no More button off a phone', () => {
-    const header = new ViewHeader(document.body).setMoreMenu(noop)
-    expect(header.el.find('.pm-vh-more')).toBeNull()
+  it('lists the mode, the options and the extra actions in More, a section each', () => {
+    phone()
+    const today = vi.fn<(anchor: HTMLElement) => void>()
+    const header = new ViewHeader(document.body)
+      .setControls(
+        [
+          { icon: 'table', label: 'View mode', more: (menu) => menu.addItem((item) => item.setTitle('Table')) },
+          { slot: 'query', icon: 'list-filter', label: 'Filter', open: noop, sheet: { render: noop } },
+          { slot: 'options', icon: 'calendar-range', label: 'Scale', state: () => 'Week', open: noop, more: true },
+          { slot: 'options', icon: 'calendar-check', label: 'Today', open: today, more: true },
+          { slot: 'options', icon: 'calendar-off', label: 'Days', open: noop, more: true, hidden: () => true }
+        ],
+        { doneLabel: () => '' }
+      )
+      .setAction({ icon: 'plus', label: 'Add task', run: noop }, [
+        { icon: 'diamond', label: 'Add milestone', run: noop }
+      ])
+    const more = header.el.find('.pm-vh-more button')
+    more?.click()
+    expect(menuTitles()).toEqual(['Table', 'Scale: Week', 'Today', 'Add milestone'])
+    expect(document.body.findAll('.menu .menu-separator').length).toBe(2)
+    document.body.findAll('.menu .menu-item')[2].click()
+    expect(today).toHaveBeenCalledWith(more)
     header.destroy()
+  })
+
+  it('has no More button off a phone, or on one with nothing to list', () => {
+    const mode: HeaderControl = { icon: 'table', label: 'View mode', more: noop }
+    const desktop = new ViewHeader(document.body).setControls([mode], { doneLabel: () => '' })
+    expect(desktop.el.find('.pm-vh-more')).toBeNull()
+    phone()
+    const filter: HeaderControl = { slot: 'query', icon: 'list-filter', label: 'Filter', sheet: { render: noop } }
+    const bare = new ViewHeader(document.body).setControls([filter], { doneLabel: () => '' })
+    expect(bare.el.find('.pm-vh-more')).toBeNull()
   })
 })
 

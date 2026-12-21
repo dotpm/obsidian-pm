@@ -1,11 +1,11 @@
 import { setIcon } from '#platform'
 import { makeReorderable } from '#dom'
-import type { ChipButton } from '#primitives/ChipButton'
 import { IconButton } from '#primitives/IconButton'
 import { Popover } from '#primitives/Popover'
 import { type SortDir, type SortKey, MAX_SORT_RULES, t } from '@dotpm/core'
 import { renderPopHead } from '../popoverParts'
 import { renderOptionRow } from '../properties/optionList'
+import type { HeaderControl } from './ViewHeader'
 
 /** A task sort key or a project list one (`ProjectSortKey`, a subset by name). */
 export interface SortField<K extends string = SortKey> {
@@ -159,15 +159,32 @@ export function summarizeSort<K extends string>(
   return { label: field.label, dir: first.dir, more: sort.length > 1 ? `+${sort.length - 1}` : '' }
 }
 
-/** Shows the sort on the header's Sort button: the first key's name, its direction as the icon, and "+N". */
-export function syncSortButton(button: ChipButton, summary: SortSummary | undefined): void {
-  button
-    .setLabel(summary?.label ?? t('header.sort'))
-    .setIcon(!summary ? 'arrow-down-up' : summary.dir === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow')
-    .setBadge(summary?.more ?? '')
-    .setActive(!!summary)
-}
-
 /** The sort panel in a popover under `anchor`. */
 export const openSortPopover = <K extends string>(anchor: HTMLElement, props: SortPopoverProps<K>): Popover =>
   Popover.show({ anchor, width: 340 }, (el) => renderSortPanel(el, props))
+
+export function sortControl<K extends string>(
+  summary: () => SortSummary | undefined,
+  props: (changed?: () => void) => SortPopoverProps<K>
+): HeaderControl {
+  return {
+    slot: 'query',
+    icon: 'arrow-down-up',
+    label: t('header.sort'),
+    state: () => {
+      const current = summary()
+      return current ? `${current.label} ${current.more}`.trim() : ''
+    },
+    open: (anchor) => openSortPopover(anchor, props()),
+    chip: (button) => {
+      const current = summary()
+      const icon = current?.dir === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow'
+      button
+        .setLabel(current?.label ?? t('header.sort'))
+        .setIcon(current ? icon : 'arrow-down-up')
+        .setBadge(current?.more ?? '')
+        .setActive(!!current)
+    },
+    sheet: { render: (parent, changed) => renderSortPanel(parent, props(changed)) }
+  }
+}

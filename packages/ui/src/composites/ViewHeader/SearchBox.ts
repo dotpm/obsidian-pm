@@ -1,5 +1,6 @@
 import { IconButton } from '#primitives/IconButton'
 import { Popover } from '#primitives/Popover'
+import type { HeaderControl } from './ViewHeader'
 
 export interface SearchBoxProps {
   value: string
@@ -89,4 +90,19 @@ export function openSearchPopover(anchor: HTMLElement, props: SearchBoxProps): P
   pop.open()
   box.focus()
   return pop
+}
+
+export function searchControl(value: () => string, props: Omit<SearchBoxProps, 'value'>): HeaderControl {
+  const current = (): SearchBoxProps => ({ ...props, value: value() })
+  return {
+    slot: 'query',
+    icon: 'search',
+    label: props.label,
+    state: () => value().trim(),
+    open: (anchor) => openSearchPopover(anchor, current()),
+    render: (parent) => {
+      const box = new SearchBox(parent, current())
+      return () => box.setValue(value())
+    }
+  }
 }
