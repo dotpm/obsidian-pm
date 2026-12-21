@@ -14,7 +14,6 @@ import {
   type ViewMode,
   flattenTasks,
   shownFields,
-  withDefault,
   tidyFields,
   GANTT_GRANULARITIES,
   bestConditionToDrop,
@@ -26,7 +25,6 @@ import {
   makeDefaultSort,
   sameValue,
   viewDifferences,
-  makeId,
   matchesQuery,
   t,
   tn
@@ -59,7 +57,8 @@ import {
   type BoardColumn,
   FilterBar,
   openProjectSwitcher,
-  openSavedViewsPopover,
+  SavedViews,
+  type SavedViewsHost,
   renderFieldsPanel,
   renderFilterPanel,
   renderGroupPanel,
@@ -78,7 +77,6 @@ import {
   type SortPopoverProps,
   type SortField,
   type SwitcherProject,
-  SavedViewSlot,
   summarizeSort,
   type SortSummary
 } from '@dotpm/ui'
@@ -151,7 +149,7 @@ export class ProjectView extends ItemView {
   private header: ViewHeader | null = null
   private filterBar: FilterBar | null = null
   private queryBarOpen = false
-  private viewSlot: SavedViewSlot | null = null
+  private readonly views: SavedViews<SavedView>
   private keyScope: Scope
   private pendingRefresh: Promise<void> | null = null
   private initialized = false
@@ -172,11 +170,8 @@ export class ProjectView extends ItemView {
     this.navigation = false
     this.keyScope = new Scope(this.app.scope)
     this.scope = this.keyScope
-    this.keyScope.register(['Mod'], 's', () => {
-      if (!this.viewChanges().length) return true
-      safeAsync(() => this.updateActiveView())()
-      return false
-    })
+    this.views = new SavedViews(this.savedViewsHost())
+    this.keyScope.register(['Mod'], 's', () => this.views.saveKey())
   }
 
   getViewType(): string {
@@ -384,7 +379,7 @@ export class ProjectView extends ItemView {
     this.nonWorkingDays = {}
     this.granularity = this.plugin.settings.ganttGranularity
     // A scope seen for the first time opens with its starred view, and keeps it from then on.
-    const starred = this.savedViews().find((view) => view.isDefault)
+    const starred = this.storedViews().find((view) => view.isDefault)
     if (starred) {
       this.applySavedView(starred)
       void this.persistFilter()
@@ -402,35 +397,6 @@ export class ProjectView extends ItemView {
     if (view.viewMode) this.currentView = view.viewMode
   }
 
-  private activeView(): SavedView | undefined {
-    return this.savedViews().find((view) => view.id === this.activeSavedViewId)
-  }
-
-  /** What differs from the active saved view, as the reader would name it. */
-  private viewChanges(): string[] {
-    const active = this.activeView()
-    if (!active) return []
-    const labels = {
-      filter: t('header.changedFilter'),
-      sort: t('header.changedSort'),
-      group: t('header.changedGroup'),
-      fields: t('header.changedFields'),
-      mode: t('header.mode'),
-      scale: t('header.scale'),
-      days: t('header.changedDays')
-    }
-    const state = {
-      filter: this.query.filter,
-      sort: this.sort,
-      group: this.group,
-      fields: this.fields,
-      mode: this.currentView,
-      granularity: this.granularity,
-      nonWorkingDays: this.nonWorkingDays
-    }
-    return viewDifferences(active, state).map((part) => labels[part])
-  }
-
   private async persistFilter(): Promise<void> {
     if (!this.projectScope) return
     this.plugin.settings.projectFilters[this.projectScope.key] = {
@@ -446,7 +412,7 @@ export class ProjectView extends ItemView {
   }
 
   /** One project owns its saved views; a group of them has no file to keep them in. */
-  private savedViews(): SavedView[] {
+  private storedViews(): SavedView[] {
     if (!this.projectScope) return []
     if (this.projectScope.spec.kind === 'project') return this.projectScope.primary?.savedViews ?? []
     return this.plugin.settings.scopeViews[this.projectScope.key] ?? []
@@ -462,6 +428,74 @@ export class ProjectView extends ItemView {
     }
     this.plugin.settings.scopeViews[this.projectScope.key] = views
     await this.plugin.saveSettings()
+  }
+
+  private savedViewsHost(): SavedViewsHost<SavedView> {
+    const labels = {
+      filter: t('header.changedFilter'),
+      sort: t('header.changedSort'),
+      group: t('header.changedGroup'),
+      fields: t('header.changedFields'),
+      mode: t('header.mode'),
+      scale: t('header.scale'),
+      days: t('header.changedDays')
+    }
+    return {
+      builtInName: t('header.allTasks'),
+      views: () => this.storedViews(),
+      activeId: () => this.activeSavedViewId,
+      setActiveId: (id) => {
+        this.activeSavedViewId = id
+      },
+      persist: async (views) => {
+        await this.persistSavedViews(views)
+        void this.persistFilter()
+        this.syncHeader()
+      },
+      snapshot: (id, name) => ({
+        id,
+        name,
+        filter: structuredClone(this.query.filter),
+        sort: structuredClone(this.sort),
+        group: structuredClone(this.group),
+        fields: structuredClone(this.fields),
+        viewMode: this.currentView,
+        ganttGranularity: this.granularity,
+        nonWorkingDays: structuredClone(this.nonWorkingDays)
+      }),
+      show: (view) => {
+        if (view) this.applySavedView(view)
+        else this.query.filter = makeDefaultFilter()
+        this.queryBarOpen = countActiveFilters(this.query.filter) > 0
+        void this.persistFilter()
+        this.renderHeader()
+        this.renderCurrentView()
+      },
+      changes: (view) => {
+        const state = {
+          filter: this.query.filter,
+          sort: this.sort,
+          group: this.group,
+          fields: this.fields,
+          mode: this.currentView,
+          granularity: this.granularity,
+          nonWorkingDays: this.nonWorkingDays
+        }
+        return viewDifferences(view, state).map((part) => labels[part])
+      },
+      canSave: () =>
+        countActiveFilters(this.query.filter) > 0 ||
+        !sameValue(this.sort, makeDefaultSort()) ||
+        Object.keys(this.fields).length > 0 ||
+        this.currentView !== this.projectScope?.config.defaultView,
+      storageNote: () => {
+        const primary = this.projectScope?.primary
+        return this.projectScope?.spec.kind === 'project' && primary
+          ? t('header.storedInNote', { name: primary.title })
+          : t('header.storedInSettings')
+      },
+      modeIcon: (view) => (view.viewMode ? MODE_ICONS[view.viewMode] : undefined)
+    }
   }
 
   private renderEmptyScope(): void {
@@ -485,7 +519,7 @@ export class ProjectView extends ItemView {
     const header = new ViewHeader(this.headerEl)
     this.header = header
     this.renderContextSlot(header.context, scope, primary)
-    this.renderViewSlot(header.view)
+    this.views.mountSlot(header.view)
     header.setControls(this.headerControls(scope, primary), {
       clear: {
         label: t('filter.clearAll'),
@@ -513,14 +547,8 @@ export class ProjectView extends ItemView {
 
   /** Brings the parts that follow the filter, sort and task counts up to date without rebuilding them. */
   private syncHeader(): void {
-    const active = this.activeView()
     const counts = this.taskCounts()
-    this.viewSlot?.sync({
-      name: active?.name ?? t('header.allTasks'),
-      saved: !!active,
-      dirty: this.viewChanges().length > 0,
-      count: this.countLabel(counts)
-    })
+    this.views.sync(this.countLabel(counts))
     this.filterBar?.setSummary(t('header.shownSummary', { shown: counts.shown, total: counts.total }))
     this.syncFilterEmpty(counts)
     this.header?.tune.setBadge(countActiveFilters(this.query.filter)).setActive(isQueryActive(this.query))
@@ -932,49 +960,6 @@ export class ProjectView extends ItemView {
     return folderOf(projectFolderOf(this.app, projectPath) ?? projectPath)
   }
 
-  private renderViewSlot(parent: HTMLElement): void {
-    this.viewSlot = new SavedViewSlot(parent, {
-      onOpen: (anchor) => this.openSavedViews(anchor),
-      onSave: safeAsync(() => this.updateActiveView())
-    })
-  }
-
-  private openSavedViews(anchor: HTMLElement): void {
-    const primary = this.projectScope?.primary
-    openSavedViewsPopover(anchor, {
-      views: this.savedViews().map((view) => ({
-        id: view.id,
-        name: view.name,
-        modeIcon: view.viewMode ? MODE_ICONS[view.viewMode] : undefined,
-        isDefault: view.isDefault
-      })),
-      activeId: this.activeSavedViewId,
-      changes: this.viewChanges(),
-      canSave:
-        countActiveFilters(this.query.filter) > 0 ||
-        !sameValue(this.sort, makeDefaultSort()) ||
-        Object.keys(this.fields).length > 0 ||
-        this.currentView !== this.projectScope?.config.defaultView,
-      builtInName: t('header.allTasks'),
-      storageNote:
-        this.projectScope?.spec.kind === 'project' && primary
-          ? t('header.storedInNote', { name: primary.title })
-          : t('header.storedInSettings'),
-      onSelect: (id) => this.handleSavedViewSelect(id),
-      onSave: (name, isDefault) => this.handleSavedViewSave(name, isDefault),
-      onUpdate: (id) => this.handleSavedViewUpdate(id),
-      onRevert: () => this.handleSavedViewSelect(this.activeSavedViewId),
-      onRename: (id, name) => this.handleSavedViewRename(id, name),
-      onDelete: (id) => this.handleSavedViewDelete(id),
-      onReorder: (ids) => this.handleSavedViewReorder(ids),
-      onSetDefault: (id) => this.handleSavedViewDefault(id)
-    })
-  }
-
-  private async updateActiveView(): Promise<void> {
-    if (this.activeSavedViewId && this.viewChanges().length) await this.handleSavedViewUpdate(this.activeSavedViewId)
-  }
-
   private openFilter(): void {
     this.queryBarOpen = true
     if (!this.filterBar) this.renderFilterBar()
@@ -994,7 +979,7 @@ export class ProjectView extends ItemView {
       sort: this.sort,
       onChange: sorted,
       onReset: () => {
-        this.sort.splice(0, this.sort.length, ...structuredClone(this.activeView()?.sort ?? makeDefaultSort()))
+        this.sort.splice(0, this.sort.length, ...structuredClone(this.views.active()?.sort ?? makeDefaultSort()))
         sorted()
       }
     }
@@ -1227,86 +1212,6 @@ export class ProjectView extends ItemView {
     this.syncHeader()
     void this.persistFilter()
     this.refreshSubview()
-  }
-
-  private handleSavedViewSelect(id: string | null): void {
-    if (!this.projectScope) return
-    if (id === null) {
-      this.query.filter = makeDefaultFilter()
-      this.activeSavedViewId = null
-    } else {
-      const sv = this.savedViews().find((v) => v.id === id)
-      if (!sv) return
-      this.applySavedView(sv)
-    }
-    this.queryBarOpen = countActiveFilters(this.query.filter) > 0
-    void this.persistFilter()
-    this.renderHeader()
-    this.renderCurrentView()
-  }
-
-  private async handleSavedViewSave(name: string, isDefault: boolean): Promise<void> {
-    if (!this.projectScope) return
-    const sv: SavedView = {
-      id: makeId(),
-      name,
-      filter: structuredClone(this.query.filter),
-      sort: structuredClone(this.sort),
-      group: structuredClone(this.group),
-      fields: structuredClone(this.fields),
-      viewMode: this.currentView,
-      ganttGranularity: this.granularity,
-      nonWorkingDays: structuredClone(this.nonWorkingDays),
-      ...(isDefault ? { isDefault: true } : {})
-    }
-    this.activeSavedViewId = sv.id
-    const views = isDefault ? withDefault(this.savedViews(), null) : this.savedViews()
-    await this.persistSavedViews([...views, sv])
-    void this.persistFilter()
-    this.syncHeader()
-  }
-
-  private async handleSavedViewUpdate(id: string): Promise<void> {
-    const views = this.savedViews()
-    const sv = views.find((v) => v.id === id)
-    if (!sv) return
-    sv.filter = structuredClone(this.query.filter)
-    sv.viewMode = this.currentView
-    sv.sort = structuredClone(this.sort)
-    sv.group = structuredClone(this.group)
-    sv.fields = structuredClone(this.fields)
-    sv.ganttGranularity = this.granularity
-    sv.nonWorkingDays = structuredClone(this.nonWorkingDays)
-    this.activeSavedViewId = sv.id
-    await this.persistSavedViews(views)
-    void this.persistFilter()
-    this.syncHeader()
-  }
-
-  private async handleSavedViewDelete(id: string): Promise<void> {
-    if (this.activeSavedViewId === id) this.activeSavedViewId = null
-    await this.persistSavedViews(this.savedViews().filter((v) => v.id !== id))
-    void this.persistFilter()
-    this.syncHeader()
-  }
-
-  private async handleSavedViewRename(id: string, name: string): Promise<void> {
-    const views = this.savedViews()
-    const sv = views.find((v) => v.id === id)
-    if (!sv) return
-    sv.name = name
-    await this.persistSavedViews(views)
-    this.syncHeader()
-  }
-
-  private async handleSavedViewReorder(ids: string[]): Promise<void> {
-    const byId = new Map(this.savedViews().map((view) => [view.id, view]))
-    await this.persistSavedViews(ids.flatMap((id) => byId.get(id) ?? []))
-  }
-
-  /** One view per scope carries the star; starring another moves it. */
-  private async handleSavedViewDefault(id: string | null): Promise<void> {
-    await this.persistSavedViews(withDefault(this.savedViews(), id))
   }
 
   private refreshSubview(): void {

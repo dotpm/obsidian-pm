@@ -12,21 +12,20 @@ import {
   countProjectFilters,
   isProjectQueryActive,
   makeDefaultProjectList,
-  makeId,
   PROJECT_LIST_FIELDS,
   projectProgress,
   projectTagCounts,
   sameValue,
   t,
   tidyProjectFields,
-  tn,
-  withDefault
+  tn
 } from '@dotpm/core'
 import {
   EmptyState,
   openProjectFieldsPopover,
   openProjectFilterPopover,
-  openSavedViewsPopover,
+  SavedViews,
+  type SavedViewsHost,
   renderOptionRow,
   renderProjectFieldsPanel,
   renderProjectFilterPanel,
@@ -41,7 +40,6 @@ import {
   type ProjectFilterProps,
   type SortPopoverProps,
   type SortField,
-  SavedViewSlot,
   summarizeSort
 } from '@dotpm/ui'
 import { openProjectCreate } from '#ui/ModalFactory'
@@ -67,7 +65,7 @@ export class DashboardView extends ItemView {
   /** Search text lives as long as this view and is never saved. */
   private text = ''
   private collapsedGroups = new Set<string>()
-  private viewSlot: SavedViewSlot | null = null
+  private readonly views: SavedViews<ProjectListView>
   private items: ProjectListItem[] = []
   private shown = 0
 
@@ -76,11 +74,8 @@ export class DashboardView extends ItemView {
     this.plugin = plugin
     this.navigation = false
     this.scope = new Scope(this.app.scope)
-    this.scope.register(['Mod'], 's', () => {
-      if (!this.viewChanges().length) return true
-      safeAsync(() => this.updateActiveView())()
-      return false
-    })
+    this.views = new SavedViews(this.savedViewsHost())
+    this.scope.register(['Mod'], 's', () => this.views.saveKey())
   }
 
   getViewType(): string {
@@ -149,10 +144,7 @@ export class DashboardView extends ItemView {
       title: t('dashboard.title'),
       foldLabel: t('header.parentProjects')
     })
-    this.viewSlot = new SavedViewSlot(header.view, {
-      onOpen: (anchor) => this.openSavedViews(anchor),
-      onSave: safeAsync(() => this.updateActiveView())
-    })
+    this.views.mountSlot(header.view)
     header.setControls(this.headerControls(), {
       clear: {
         label: t('filter.clearAll'),
@@ -311,7 +303,7 @@ export class DashboardView extends ItemView {
       onChange: sorted,
       onReset: () => {
         const { sort } = this.state
-        sort.splice(0, sort.length, ...structuredClone(this.activeView()?.sort ?? []))
+        sort.splice(0, sort.length, ...structuredClone(this.views.active()?.sort ?? []))
         sorted()
       }
     }
@@ -410,15 +402,8 @@ export class DashboardView extends ItemView {
   }
 
   private syncHeader(shown: number, total: number): void {
-    const active = this.activeView()
-    this.viewSlot?.sync({
-      name: active?.name ?? t('header.allProjects'),
-      saved: !!active,
-      dirty: this.viewChanges().length > 0,
-      count: isProjectQueryActive(this.state.filter, this.text)
-        ? t('header.shownOf', { shown, total })
-        : tn('count.projects', total)
-    })
+    const active = isProjectQueryActive(this.state.filter, this.text)
+    this.views.sync(active ? t('header.shownOf', { shown, total }) : tn('count.projects', total))
     const filters = countProjectFilters(this.state.filter)
     this.header?.tune.setBadge(filters).setActive(isProjectQueryActive(this.state.filter, this.text))
     this.header?.sync()
@@ -430,23 +415,6 @@ export class DashboardView extends ItemView {
     return hidden ? tn('header.hiddenCount', hidden) : ''
   }
 
-  private activeView(): ProjectListView | undefined {
-    return this.plugin.settings.projectListViews.find((view) => view.id === this.state.activeViewId)
-  }
-
-  /** What differs from the active saved view, as the reader would name it. */
-  private viewChanges(): string[] {
-    const active = this.activeView()
-    if (!active) return []
-    const changes: string[] = []
-    if (!sameValue(active.filter, this.state.filter)) changes.push(t('header.changedFilter'))
-    if (!sameValue(active.sort, this.state.sort)) changes.push(t('header.changedSort'))
-    if (active.group !== this.state.group) changes.push(t('header.changedGroup'))
-    if (active.fields && !sameValue(active.fields, this.shownFields())) changes.push(t('header.changedFields'))
-    if (active.showArchived !== this.plugin.settings.showArchivedProjects) changes.push(t('header.changedArchived'))
-    return changes
-  }
-
   private applyView(view: ProjectListView): void {
     this.state.filter = structuredClone(view.filter)
     this.state.sort = structuredClone(view.sort)
@@ -456,46 +424,32 @@ export class DashboardView extends ItemView {
     this.plugin.settings.showArchivedProjects = view.showArchived
   }
 
-  private snapshot(id: string, name: string): ProjectListView {
+  private savedViewsHost(): SavedViewsHost<ProjectListView> {
     return {
-      id,
-      name,
-      filter: structuredClone(this.state.filter),
-      sort: structuredClone(this.state.sort),
-      group: this.state.group,
-      fields: this.shownFields(),
-      showArchived: this.plugin.settings.showArchivedProjects
-    }
-  }
-
-  private async persistViews(views: ProjectListView[]): Promise<void> {
-    this.plugin.settings.projectListViews = views
-    await this.plugin.saveSettings()
-    this.renderList()
-  }
-
-  private async updateActiveView(): Promise<void> {
-    const active = this.activeView()
-    if (!active) return
-    const views = this.plugin.settings.projectListViews.map((view) =>
-      view.id === active.id ? { ...this.snapshot(active.id, active.name), isDefault: active.isDefault } : view
-    )
-    await this.persistViews(views)
-  }
-
-  private openSavedViews(anchor: HTMLElement): void {
-    const views = this.plugin.settings.projectListViews
-    openSavedViewsPopover(anchor, {
-      views: views.map((view) => ({ id: view.id, name: view.name, isDefault: view.isDefault })),
-      activeId: this.state.activeViewId,
-      changes: this.viewChanges(),
-      canSave: !sameValue({ ...this.state, activeViewId: null }, makeDefaultProjectList()),
-      storageNote: t('header.storedInSettings'),
       builtInName: t('header.allProjects'),
-      onSelect: (id) => {
-        const view = views.find((v) => v.id === id)
-        if (view) this.applyView(view)
-        else {
+      views: () => this.plugin.settings.projectListViews,
+      activeId: () => this.state.activeViewId,
+      setActiveId: (id) => {
+        this.state.activeViewId = id
+      },
+      persist: async (views) => {
+        this.plugin.settings.projectListViews = views
+        await this.plugin.saveSettings()
+        this.renderList()
+      },
+      snapshot: (id, name) => ({
+        id,
+        name,
+        filter: structuredClone(this.state.filter),
+        sort: structuredClone(this.state.sort),
+        group: this.state.group,
+        fields: this.shownFields(),
+        showArchived: this.plugin.settings.showArchivedProjects
+      }),
+      show: (view) => {
+        if (view) {
+          this.applyView(view)
+        } else {
           this.plugin.settings.projectList = makeDefaultProjectList()
           this.plugin.settings.showArchivedProjects = false
         }
@@ -503,25 +457,19 @@ export class DashboardView extends ItemView {
         this.renderHeader()
         this.changed()
       },
-      onSave: async (name, isDefault) => {
-        const view = { ...this.snapshot(makeId(), name), ...(isDefault ? { isDefault: true } : {}) }
-        const rest = isDefault ? withDefault(views, null) : views
-        this.state.activeViewId = view.id
-        await this.persistViews([...rest, view])
+      changes: (view) => {
+        const changes: string[] = []
+        if (!sameValue(view.filter, this.state.filter)) changes.push(t('header.changedFilter'))
+        if (!sameValue(view.sort, this.state.sort)) changes.push(t('header.changedSort'))
+        if (view.group !== this.state.group) changes.push(t('header.changedGroup'))
+        if (view.fields && !sameValue(view.fields, this.shownFields())) changes.push(t('header.changedFields'))
+        if (view.showArchived !== this.plugin.settings.showArchivedProjects) {
+          changes.push(t('header.changedArchived'))
+        }
+        return changes
       },
-      onUpdate: () => this.updateActiveView(),
-      onRevert: () => {
-        const active = this.activeView()
-        if (active) this.applyView(active)
-        this.changed()
-      },
-      onRename: (id, name) => this.persistViews(views.map((v) => (v.id === id ? { ...v, name } : v))),
-      onDelete: async (id) => {
-        if (this.state.activeViewId === id) this.state.activeViewId = null
-        await this.persistViews(views.filter((v) => v.id !== id))
-      },
-      onReorder: (ids) => this.persistViews(ids.flatMap((id) => views.find((v) => v.id === id) ?? [])),
-      onSetDefault: (id) => this.persistViews(withDefault(views, id))
-    })
+      canSave: () => !sameValue({ ...this.state, activeViewId: null }, makeDefaultProjectList()),
+      storageNote: () => t('header.storedInSettings')
+    }
   }
 }
