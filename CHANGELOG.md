@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Renaming a project to a name already in use is now refused with a message ([#409](https://github.com/dotpm/obsidian-pm/issues/409))
+- The project list's "Archived" toggle now hides from the phone menu when nothing is archived
 
 ### Fixed
 
