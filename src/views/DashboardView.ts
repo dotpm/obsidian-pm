@@ -317,7 +317,6 @@ export class DashboardView extends ItemView {
     }
   }
 
-  /** The grouping choices as the phone sheet's Group tab lists them. */
   private renderGroupOptions(parent: HTMLElement, changed: () => void): void {
     parent.empty()
     const list = parent.createDiv('pm-pop-list')

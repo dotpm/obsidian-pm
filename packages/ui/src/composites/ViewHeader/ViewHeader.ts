@@ -143,7 +143,6 @@ export class ViewHeader {
     return this
   }
 
-  /** Brings every control up to date with the view, then fits the row. */
   sync(): void {
     for (const sync of this.syncs) sync()
     this.fit()
@@ -190,7 +189,6 @@ export class ViewHeader {
     return this.shown().flatMap(({ label, sheet }) => (sheet ? [{ id: label, label, ...sheet }] : []))
   }
 
-  /** The phone's More button, once there is something for it to list. */
   private addMoreButton(): void {
     if (!this.phone || this.more) return
     if (!this.extraActions.length && !this.controls.some((control) => control.more)) return
@@ -221,7 +219,6 @@ export class ViewHeader {
   }
 }
 
-/** The control's chip, or what it draws itself, returning what keeps it current. */
 function drawControl(parent: HTMLElement, control: HeaderControl): () => void {
   if (control.render) return control.render(parent)
   const button = new ChipButton(parent).setAriaLabel(control.label)

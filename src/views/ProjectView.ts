@@ -527,7 +527,6 @@ export class ProjectView extends ItemView {
     this.header?.sync()
   }
 
-  /** What this mode offers: the mode itself, the query controls, then the mode's own options. */
   private headerControls(scope: ProjectScope, primary: Project): HeaderControl[] {
     const mode = this.currentView
     const search = searchControl(() => this.query.text, {
@@ -645,7 +644,6 @@ export class ProjectView extends ItemView {
     }
   }
 
-  /** The timeline's own options: Today, the scale, the zoom and the non-working days. */
   private timelineControls(): HeaderControl[] {
     const daysLabel = t('timeline.nonWorkingDays')
     return [

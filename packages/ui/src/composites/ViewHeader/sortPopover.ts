@@ -163,10 +163,6 @@ export function summarizeSort<K extends string>(
 export const openSortPopover = <K extends string>(anchor: HTMLElement, props: SortPopoverProps<K>): Popover =>
   Popover.show({ anchor, width: 340 }, (el) => renderSortPanel(el, props))
 
-/**
- * Sort as a header control. Its button shows the first key's name, its direction as the
- * icon and "+N" for the rest, or the plain "Sort" while `summary` gives nothing.
- */
 export function sortControl<K extends string>(
   summary: () => SortSummary | undefined,
   props: (changed?: () => void) => SortPopoverProps<K>

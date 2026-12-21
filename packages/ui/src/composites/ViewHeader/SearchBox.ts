@@ -92,7 +92,6 @@ export function openSearchPopover(anchor: HTMLElement, props: SearchBoxProps): P
   return pop
 }
 
-/** The search box as a header control: the field in the row, and in a popover from Tune. */
 export function searchControl(value: () => string, props: Omit<SearchBoxProps, 'value'>): HeaderControl {
   const current = (): SearchBoxProps => ({ ...props, value: value() })
   return {
