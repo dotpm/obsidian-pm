@@ -23,34 +23,26 @@ import {
   withDefault
 } from '@dotpm/core'
 import {
-  ChipButton,
   EmptyState,
   openProjectFieldsPopover,
   openProjectFilterPopover,
   openSavedViewsPopover,
-  openSearchPopover,
-  openSortPopover,
   renderOptionRow,
   renderProjectFieldsPanel,
   renderProjectFilterPanel,
-  renderSortPanel,
   renderBreadcrumb,
   safeAsync,
-  SearchBox,
+  searchControl,
   showMenuBelow,
-  SplitButton,
+  sortControl,
   ViewHeader,
-  type PlatformMenu,
+  type HeaderControl,
   type ProjectFieldsProps,
   type ProjectFilterProps,
-  type SearchBoxProps,
   type SortPopoverProps,
-  type TuneSheetProps,
   type SortField,
-  type TuneItem,
   SavedViewSlot,
-  summarizeSort,
-  syncSortButton
+  summarizeSort
 } from '@dotpm/ui'
 import { openProjectCreate } from '#ui/ModalFactory'
 import { projectListItems, renderProjectTable, type ProjectListContext } from './ProjectListRenderer'
@@ -71,17 +63,11 @@ export class DashboardView extends ItemView {
   private headerEl!: HTMLElement
   private bodyEl!: HTMLElement
   private header: ViewHeader | null = null
-  private searchBox: SearchBox | null = null
   private reloadDebounceTimer: number | null = null
   /** Search text lives as long as this view and is never saved. */
   private text = ''
   private collapsedGroups = new Set<string>()
   private viewSlot: SavedViewSlot | null = null
-  private filterButton: ChipButton | null = null
-  private archivedButton: ChipButton | null = null
-  private sortButton: ChipButton | null = null
-  private groupButton: ChipButton | null = null
-  private fieldsButton: ChipButton | null = null
   private items: ProjectListItem[] = []
   private shown = 0
 
@@ -163,40 +149,111 @@ export class DashboardView extends ItemView {
       title: t('dashboard.title'),
       foldLabel: t('header.parentProjects')
     })
-    this.renderViewSlot(header.view)
-    this.renderQuerySlot(header.query)
-    header
-      .setTuneItems(() => this.tuneItems())
-      .setTuneSheet(() => this.tuneSheet())
-      .setMoreMenu((menu) => this.fillMoreMenu(menu))
-    new SplitButton(header.actions)
-      .setIcon('plus')
-      .setLabel(t('header.newProject'))
-      .onClick(() => openProjectCreate(this.plugin))
-  }
-
-  private renderViewSlot(parent: HTMLElement): void {
-    this.viewSlot = new SavedViewSlot(parent, {
+    this.viewSlot = new SavedViewSlot(header.view, {
       onOpen: (anchor) => this.openSavedViews(anchor),
       onSave: safeAsync(() => this.updateActiveView())
     })
+    header.setControls(this.headerControls(), {
+      clear: {
+        label: t('filter.clearAll'),
+        canClear: () => countProjectFilters(this.state.filter) > 0,
+        onClear: () => {
+          this.state.filter = {}
+          this.changed()
+        }
+      },
+      doneLabel: () => tn('header.showProjects', this.shown)
+    })
+    header.setAction({ icon: 'plus', label: t('header.newProject'), run: () => openProjectCreate(this.plugin) })
   }
 
-  private renderQuerySlot(parent: HTMLElement): void {
-    this.searchBox = new SearchBox(parent, this.searchProps())
-    const filter = new ChipButton(parent).setIcon('list-filter').setLabel(t('header.filter'))
-    filter.setAriaLabel(t('header.filter')).onClick(() => this.openFilter(filter.el))
-    this.filterButton = filter
-    this.archivedButton = new ChipButton(parent).setLabel(t('common.archived')).onClick(() => this.toggleArchived())
-    const sort = new ChipButton(parent).setAriaLabel(t('header.sort'))
-    sort.onClick(() => this.openSort(sort.el))
-    this.sortButton = sort
-    const group = new ChipButton(parent).setIcon('group').setAriaLabel(t('header.groupBy'))
-    group.onClick(() => this.openGroupMenu(group.el))
-    this.groupButton = group
-    const fields = new ChipButton(parent).setIcon('columns-3').setLabel(t('header.fields'))
-    fields.setAriaLabel(t('header.fields')).onClick(() => this.openFields(fields.el))
-    this.fieldsButton = fields
+  private headerControls(): HeaderControl[] {
+    const filters = (): number => countProjectFilters(this.state.filter)
+    const showArchived = (): boolean => this.plugin.settings.showArchivedProjects
+    const search = searchControl(() => this.text, {
+      label: t('header.search'),
+      placeholder: t('header.search'),
+      clearLabel: t('common.clear'),
+      onChange: (value) => {
+        this.text = value
+        this.renderList()
+      }
+    })
+    const sort = sortControl(
+      () => summarizeSort(sortFields(), this.state.sort),
+      (changed) => this.sortProps(changed)
+    )
+    return [
+      search,
+      {
+        slot: 'query',
+        icon: 'list-filter',
+        label: t('header.filter'),
+        state: () => (filters() ? String(filters()) : ''),
+        open: (anchor) => openProjectFilterPopover(anchor, this.filterProps()),
+        chip: (button) =>
+          button
+            .setIcon('list-filter')
+            .setLabel(t('header.filter'))
+            .setBadge(filters())
+            .setActive(filters() > 0),
+        sheet: {
+          badge: filters,
+          render: (parent, changed) =>
+            renderProjectFilterPanel(parent, { ...this.filterProps(changed), showClear: false })
+        }
+      },
+      {
+        slot: 'query',
+        icon: 'archive',
+        label: t('common.archived'),
+        state: () => (showArchived() ? t('filter.included') : ''),
+        hidden: () => {
+          const { index } = this.plugin
+          return !showArchived() && index.projectRefs(true).length === index.projectRefs().length
+        },
+        open: () => this.toggleArchived(),
+        chip: (button) => button.setLabel(t('common.archived')).setActive(showArchived()),
+        more: (menu) =>
+          menu.addItem((item) =>
+            item
+              .setTitle(t('common.archived'))
+              .setIcon('archive')
+              .setChecked(showArchived())
+              .onClick(() => this.toggleArchived())
+          )
+      },
+      sort,
+      {
+        slot: 'query',
+        icon: 'group',
+        label: t('header.groupBy'),
+        state: () => groupLabel(this.state.group),
+        open: (anchor) => this.openGroupMenu(anchor),
+        chip: (button) => {
+          const grouped = this.state.group !== 'none'
+          button
+            .setIcon('group')
+            .setLabel(grouped ? groupLabel(this.state.group) : t('header.group'))
+            .setActive(grouped)
+        },
+        sheet: { render: (parent, changed) => this.renderGroupOptions(parent, changed) }
+      },
+      {
+        slot: 'query',
+        icon: 'columns-3',
+        label: t('header.fields'),
+        state: () => this.hiddenFieldsLabel(),
+        open: (anchor) => openProjectFieldsPopover(anchor, this.fieldsProps()),
+        chip: (button) =>
+          button
+            .setIcon('columns-3')
+            .setLabel(t('header.fields'))
+            .setDetail(this.hiddenFieldsLabel())
+            .setActive(this.state.fields !== undefined),
+        sheet: { render: (parent, changed) => renderProjectFieldsPanel(parent, this.fieldsProps(changed)) }
+      }
+    ]
   }
 
   private shownFields(): ProjectListField[] {
@@ -209,10 +266,6 @@ export class DashboardView extends ItemView {
     else delete this.state.fields
   }
 
-  private openFields(anchor: HTMLElement): void {
-    openProjectFieldsPopover(anchor, this.fieldsProps())
-  }
-
   private fieldsProps(after?: () => void): ProjectFieldsProps {
     return {
       shown: this.shownFields(),
@@ -222,23 +275,6 @@ export class DashboardView extends ItemView {
         after?.()
       }
     }
-  }
-
-  private searchProps(): SearchBoxProps {
-    return {
-      value: this.text,
-      label: t('header.search'),
-      placeholder: t('header.search'),
-      clearLabel: t('common.clear'),
-      onChange: (value) => {
-        this.text = value
-        this.renderList()
-      }
-    }
-  }
-
-  private openFilter(anchor: HTMLElement): void {
-    openProjectFilterPopover(anchor, this.filterProps())
   }
 
   private filterProps(after?: () => void): ProjectFilterProps {
@@ -264,10 +300,6 @@ export class DashboardView extends ItemView {
     })()
   }
 
-  private openSort(anchor: HTMLElement): void {
-    openSortPopover(anchor, this.sortProps())
-  }
-
   private sortProps(after?: () => void): SortPopoverProps<ProjectSortKey> {
     const sorted = (): void => {
       this.changed()
@@ -285,72 +317,22 @@ export class DashboardView extends ItemView {
     }
   }
 
-  /** The phone's sheet: Filter, Sort and Group, and how many projects they leave. */
-  private tuneSheet(): TuneSheetProps {
-    return {
-      tabs: [
-        {
-          id: 'filter',
-          label: t('header.filter'),
-          badge: () => countProjectFilters(this.state.filter),
-          render: (parent, changed) =>
-            renderProjectFilterPanel(parent, { ...this.filterProps(changed), showClear: false })
-        },
-        {
-          id: 'sort',
-          label: t('header.sort'),
-          render: (parent, changed) => renderSortPanel(parent, this.sortProps(changed))
-        },
-        {
-          id: 'group',
-          label: t('header.group'),
-          render: (parent, changed) => {
-            const draw = (): void => {
-              parent.empty()
-              const list = parent.createDiv('pm-pop-list')
-              for (const option of ['none', 'folder', 'tag'] as const) {
-                renderOptionRow(list, {
-                  label: groupLabel(option),
-                  selected: this.state.group === option,
-                  onPick: () => {
-                    this.state.group = option
-                    this.changed()
-                    draw()
-                    changed()
-                  }
-                })
-              }
-            }
-            draw()
-          }
-        },
-        {
-          id: 'fields',
-          label: t('header.fields'),
-          render: (parent, changed) => renderProjectFieldsPanel(parent, this.fieldsProps(changed))
-        }
-      ],
-      clear: {
-        label: t('filter.clearAll'),
-        canClear: () => countProjectFilters(this.state.filter) > 0,
-        onClear: () => {
-          this.state.filter = {}
+  /** The grouping choices as the phone sheet's Group tab lists them. */
+  private renderGroupOptions(parent: HTMLElement, changed: () => void): void {
+    parent.empty()
+    const list = parent.createDiv('pm-pop-list')
+    for (const option of ['none', 'folder', 'tag'] as const) {
+      renderOptionRow(list, {
+        label: groupLabel(option),
+        selected: this.state.group === option,
+        onPick: () => {
+          this.state.group = option
           this.changed()
+          this.renderGroupOptions(parent, changed)
+          changed()
         }
-      },
-      doneLabel: () => tn('header.showProjects', this.shown)
+      })
     }
-  }
-
-  /** The phone's "More" menu: the Archived toggle, which the header has no room for. */
-  private fillMoreMenu(menu: PlatformMenu): void {
-    menu.addItem((item) =>
-      item
-        .setTitle(t('common.archived'))
-        .setIcon('archive')
-        .setChecked(this.plugin.settings.showArchivedProjects)
-        .onClick(() => this.toggleArchived())
-    )
   }
 
   private openGroupMenu(anchor: HTMLElement): void {
@@ -367,56 +349,6 @@ export class DashboardView extends ItemView {
       )
     }
     showMenuBelow(menu, anchor)
-  }
-
-  /** The query controls as the Tune button lists them in a narrow header. */
-  private tuneItems(): TuneItem[][] {
-    const { settings, index } = this.plugin
-    const filters = countProjectFilters(this.state.filter)
-    const sort = summarizeSort(sortFields(), this.state.sort)
-    const items: TuneItem[] = [
-      {
-        icon: 'search',
-        label: t('header.search'),
-        state: this.text.trim(),
-        onOpen: (anchor) => openSearchPopover(anchor, this.searchProps())
-      },
-      {
-        icon: 'list-filter',
-        label: t('header.filter'),
-        state: filters ? String(filters) : '',
-        onOpen: (anchor) => this.openFilter(anchor)
-      }
-    ]
-    if (index.projectRefs(true).length > index.projectRefs().length || settings.showArchivedProjects) {
-      items.push({
-        icon: settings.showArchivedProjects ? 'eye' : 'eye-off',
-        label: t('common.archived'),
-        state: settings.showArchivedProjects ? t('filter.included') : '',
-        onOpen: () => this.toggleArchived()
-      })
-    }
-    items.push(
-      {
-        icon: 'arrow-down-up',
-        label: t('header.sort'),
-        state: sort ? `${sort.label} ${sort.more}`.trim() : '',
-        onOpen: (anchor) => this.openSort(anchor)
-      },
-      {
-        icon: 'group',
-        label: t('header.groupBy'),
-        state: groupLabel(this.state.group),
-        onOpen: (anchor) => this.openGroupMenu(anchor)
-      },
-      {
-        icon: 'columns-3',
-        label: t('header.fields'),
-        state: this.hiddenFieldsLabel(),
-        onOpen: (anchor) => this.openFields(anchor)
-      }
-    )
-    return [items]
   }
 
   /** The list changed shape: redraw it and keep the change. */
@@ -479,7 +411,6 @@ export class DashboardView extends ItemView {
   }
 
   private syncHeader(shown: number, total: number): void {
-    const { settings, index } = this.plugin
     const active = this.activeView()
     this.viewSlot?.sync({
       name: active?.name ?? t('header.allProjects'),
@@ -490,17 +421,8 @@ export class DashboardView extends ItemView {
         : tn('count.projects', total)
     })
     const filters = countProjectFilters(this.state.filter)
-    this.filterButton?.setBadge(filters).setActive(filters > 0)
-    this.searchBox?.setValue(this.text)
     this.header?.tune.setBadge(filters).setActive(isProjectQueryActive(this.state.filter, this.text))
-    const hasArchived = index.projectRefs(true).length > index.projectRefs().length
-    this.archivedButton?.setActive(settings.showArchivedProjects)
-    this.archivedButton?.el.toggleClass('pm-hidden', !hasArchived && !settings.showArchivedProjects)
-    if (this.sortButton) syncSortButton(this.sortButton, summarizeSort(sortFields(), this.state.sort))
-    const grouped = this.state.group !== 'none'
-    this.groupButton?.setLabel(grouped ? groupLabel(this.state.group) : t('header.group')).setActive(grouped)
-    this.fieldsButton?.setDetail(this.hiddenFieldsLabel()).setActive(this.state.fields !== undefined)
-    this.header?.fit()
+    this.header?.sync()
   }
 
   /** "2 hidden" while columns are hidden, or nothing. */

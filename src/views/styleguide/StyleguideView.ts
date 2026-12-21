@@ -4,6 +4,7 @@ import { renderPanelSections } from './panelSections'
 import {
   type PriorityConfig,
   type PriorityIconSet,
+  type SortRule,
   type Task,
   DEFAULT_PRIORITIES,
   DEFAULT_STATUSES,
@@ -74,7 +75,8 @@ import {
   safeAsync,
   renderBreadcrumb,
   renderVisibilityList,
-  SearchBox,
+  searchControl,
+  sortControl,
   ViewHeader
 } from '@dotpm/ui'
 
@@ -717,29 +719,43 @@ export class StyleguideView extends ItemView {
     })
     new ChipButton(header.view).setIcon('bookmark').setLabel('Sprint 14').setChevron(true)
     header.view.createSpan({ cls: 'pm-vh-count', text: '42 of 318' })
-    new SearchBox(header.query, {
-      value: '',
-      label: 'Search',
-      placeholder: 'Search tasks',
-      clearLabel: 'Clear',
-      onChange: noop
-    })
-    new ChipButton(header.query).setIcon('list-filter').setLabel('Filter').setBadge('2').setActive(true)
-    new ChipButton(header.query).setIcon('arrow-up-narrow-wide').setLabel('Priority').setActive(true)
-    new ChipButton(header.query).setIcon('columns-3').setLabel('Fields').setDetail('3 hidden').setActive(true)
-    new ChipButton(header.options).setIcon('chevrons-down-up').setLabel('').setAriaLabel('Collapse all')
-    new SplitButton(header.actions).setIcon('plus').setLabel('Add task').onClick(noop)
-    header.tune.setBadge('4').setActive(true)
-    header.setTuneItems(() => [
-      [{ icon: 'table', label: 'View mode', state: 'Table', onOpen: noop }],
+    const sort: SortRule[] = [{ key: 'priority', dir: 'asc' }]
+    header.setControls(
       [
-        { icon: 'search', label: 'Search', onOpen: noop },
-        { icon: 'list-filter', label: 'Filter', state: '4', onOpen: noop },
-        { icon: 'arrow-down-up', label: 'Sort', state: 'Priority', onOpen: noop },
-        { icon: 'columns-3', label: 'Fields', state: '3 hidden', onOpen: noop }
+        { icon: 'table', label: 'View mode', state: () => 'Table', open: noop, more: noop },
+        searchControl(() => '', { label: 'Search', placeholder: 'Search tasks', clearLabel: 'Clear', onChange: noop }),
+        {
+          slot: 'query',
+          icon: 'list-filter',
+          label: 'Filter',
+          state: () => '2',
+          open: noop,
+          chip: (button) => button.setIcon('list-filter').setLabel('Filter').setBadge('2').setActive(true)
+        },
+        sortControl(
+          () => ({ label: 'Priority', dir: 'asc', more: '' }),
+          () => ({ fields: [{ id: 'priority', label: 'Priority' }], sort, onChange: noop, onReset: noop })
+        ),
+        {
+          slot: 'query',
+          icon: 'columns-3',
+          label: 'Fields',
+          state: () => '3 hidden',
+          open: noop,
+          chip: (button) => button.setIcon('columns-3').setLabel('Fields').setDetail('3 hidden').setActive(true)
+        },
+        {
+          slot: 'options',
+          icon: 'chevrons-down-up',
+          label: 'Collapse all',
+          open: noop,
+          chip: (button) => button.setIcon('chevrons-down-up').setLabel('')
+        }
       ],
-      [{ icon: 'chevrons-down-up', label: 'Collapse all', onOpen: noop }]
-    ])
+      { doneLabel: () => 'Show 42 tasks' }
+    )
+    header.setAction({ icon: 'plus', label: 'Add task', run: noop })
+    header.tune.setBadge('4').setActive(true)
     new FilterBar(header.bar, {
       filter: {
         ...makeDefaultFilter(),

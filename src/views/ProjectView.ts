@@ -46,7 +46,6 @@ import {
   boardCandidates,
   boardColumns,
   boardField,
-  ChipButton,
   clampZoom,
   MAX_ZOOM,
   MIN_ZOOM,
@@ -61,33 +60,26 @@ import {
   FilterBar,
   openProjectSwitcher,
   openSavedViewsPopover,
-  openSearchPopover,
-  openSortPopover,
   renderFieldsPanel,
   renderFilterPanel,
   renderGroupPanel,
-  renderSortPanel,
   renderBreadcrumb,
   safeAsync,
-  SearchBox,
+  searchControl,
   showMenuBelow,
-  SplitButton,
+  sortControl,
   ViewHeader,
   type FieldsPopoverProps,
   type FilterSetup,
   type GroupPopoverProps,
+  type HeaderAction,
+  type HeaderControl,
   type PlatformMenu,
-  type SearchBoxProps,
-  type SheetTab,
   type SortPopoverProps,
-  type TuneSheetProps,
   type SortField,
-  type StepperProps,
   type SwitcherProject,
-  type TuneItem,
   SavedViewSlot,
   summarizeSort,
-  syncSortButton,
   type SortSummary
 } from '@dotpm/ui'
 import type { SubView } from './SubView'
@@ -129,18 +121,6 @@ const sortFields = (config?: ResolvedProjectConfig): SortField[] => [
   { id: 'progress', label: t('columns.progress') }
 ]
 
-/** One of a mode's own controls, as the options slot, the Tune list and the More menu draw it. */
-interface ViewOption {
-  id: 'today' | 'scale' | 'days' | 'collapse'
-  icon: string
-  label: string
-  /** The current value: the Tune list's faint state, and the chip's text when `chip` is `value`. */
-  value?: string
-  /** How the options slot draws it: icon and label, the value with a chevron, or the icon alone. */
-  chip: 'label' | 'value' | 'icon'
-  run: (anchor: HTMLElement) => void
-}
-
 function specOf(state: ProjectViewState): ScopeSpec | null {
   if (state.scope) return state.scope
   if (state.filePath) return { kind: 'project', path: state.filePath }
@@ -170,15 +150,8 @@ export class ProjectView extends ItemView {
   private emptyEl!: HTMLElement
   private header: ViewHeader | null = null
   private filterBar: FilterBar | null = null
-  private searchBox: SearchBox | null = null
   private queryBarOpen = false
   private viewSlot: SavedViewSlot | null = null
-  private filterButton: ChipButton | null = null
-  private sortButton: ChipButton | null = null
-  private groupButton: ChipButton | null = null
-  private fieldsButton: ChipButton | null = null
-  private zoomStepper: Stepper | null = null
-  private daysButton: ChipButton | null = null
   private keyScope: Scope
   private pendingRefresh: Promise<void> | null = null
   private initialized = false
@@ -513,13 +486,27 @@ export class ProjectView extends ItemView {
     this.header = header
     this.renderContextSlot(header.context, scope, primary)
     this.renderViewSlot(header.view)
-    this.renderQuerySlot(header.query)
-    this.renderOptionsSlot(header.options, scope)
-    this.renderActionsSlot(header.actions)
-    header
-      .setTuneItems(() => this.tuneItems())
-      .setTuneSheet(() => this.tuneSheet())
-      .setMoreMenu((menu, anchor) => this.fillMoreMenu(menu, anchor))
+    header.setControls(this.headerControls(scope, primary), {
+      clear: {
+        label: t('filter.clearAll'),
+        canClear: () => countActiveFilters(this.query.filter) > 0,
+        onClear: () => {
+          this.query.filter.conditions = []
+          this.query.filter.showArchived = false
+          this.handleFilterMutation()
+        }
+      },
+      doneLabel: () => tn('header.showTasks', this.taskCounts().shown)
+    })
+    const milestone: HeaderAction = {
+      icon: 'diamond',
+      label: t('projectView.addMilestone'),
+      run: (anchor) => this.addTask(anchor, { type: 'milestone' })
+    }
+    header.setAction(
+      { icon: 'plus', label: t('projectView.addTask'), run: (anchor) => this.addTask(anchor) },
+      this.currentView === 'gantt' ? [milestone] : []
+    )
     this.renderFilterBar()
     this.syncHeader()
   }
@@ -536,28 +523,220 @@ export class ProjectView extends ItemView {
     })
     this.filterBar?.setSummary(t('header.shownSummary', { shown: counts.shown, total: counts.total }))
     this.syncFilterEmpty(counts)
-    const filters = countActiveFilters(this.query.filter)
-    this.filterButton?.setBadge(filters).setActive(filters > 0)
-    this.searchBox?.setValue(this.query.text)
-    this.header?.tune.setBadge(filters).setActive(isQueryActive(this.query))
-    if (this.groupButton) {
-      const label = this.groupSummary()
-      const hidden = this.boardColumnsNow().filter((column) => column.hidden).length
-      this.groupButton
-        .setLabel(label || t('header.group'))
-        .setDetail(hidden ? tn('header.hiddenCount', hidden) : '')
-        .setActive(!!label)
+    this.header?.tune.setBadge(countActiveFilters(this.query.filter)).setActive(isQueryActive(this.query))
+    this.header?.sync()
+  }
+
+  /** What this mode offers: the mode itself, the query controls, then the mode's own options. */
+  private headerControls(scope: ProjectScope, primary: Project): HeaderControl[] {
+    const mode = this.currentView
+    const search = searchControl(() => this.query.text, {
+      label: t('header.search'),
+      placeholder: t('taskForm.searchTasks'),
+      clearLabel: t('common.clear'),
+      onChange: (value) => {
+        this.query.text = value
+        this.syncHeader()
+        this.refreshSubview()
+      }
+    })
+    const sort = sortControl(
+      () => this.sortSummary(),
+      (changed) => this.sortProps(changed)
+    )
+    return [
+      {
+        icon: MODE_ICONS[mode],
+        label: t('header.mode'),
+        state: () => modeLabel(mode),
+        open: (anchor) => this.showModeMenu(anchor, scope, primary),
+        more: (menu) => this.addModeItems(menu, scope, primary)
+      },
+      search,
+      this.filterControl(),
+      ...(mode === 'gantt' ? [] : [sort]),
+      ...(mode === 'kanban' ? [this.groupControl()] : []),
+      this.fieldsControl(),
+      ...(mode === 'gantt' ? this.timelineControls() : []),
+      ...(mode === 'kanban' ? [] : [this.collapseControl(scope)])
+    ]
+  }
+
+  private filterControl(): HeaderControl {
+    const count = (): number => countActiveFilters(this.query.filter)
+    return {
+      slot: 'query',
+      icon: 'list-filter',
+      label: t('header.filter'),
+      state: () => (count() ? String(count()) : ''),
+      open: () => this.openFilter(),
+      chip: (button) =>
+        button
+          .setIcon('list-filter')
+          .setLabel(t('header.filter'))
+          .setBadge(count())
+          .setActive(count() > 0),
+      sheet: {
+        badge: count,
+        render: (parent, changed) => {
+          const setup = this.filterSetup()
+          if (!setup) return
+          const onChange = (): void => {
+            this.handleFilterMutation()
+            changed()
+          }
+          renderFilterPanel(parent, setup, onChange, 'list', { showClear: false })
+        }
+      }
     }
-    if (this.fieldsButton) {
-      const hidden = this.hiddenFieldCount()
-      this.fieldsButton
-        .setDetail(hidden ? tn('header.hiddenCount', hidden) : '')
-        .setActive(this.fields[this.currentView] !== undefined)
+  }
+
+  private groupControl(): HeaderControl {
+    return {
+      slot: 'query',
+      icon: 'group',
+      label: t('header.group'),
+      state: () => this.groupSummary(),
+      open: (anchor) => this.openGroup(anchor),
+      chip: (button) => {
+        const label = this.groupSummary()
+        const hidden = this.boardColumnsNow().filter((column) => column.hidden).length
+        button
+          .setIcon('group')
+          .setLabel(label || t('header.group'))
+          .setDetail(hidden ? tn('header.hiddenCount', hidden) : '')
+          .setActive(!!label)
+      },
+      sheet: {
+        render: (parent, changed) => {
+          const props = this.groupProps(changed)
+          if (props) renderGroupPanel(parent, props)
+        }
+      }
     }
-    this.zoomStepper?.setValue(`${this.zoom}%`, this.zoom <= MIN_ZOOM, this.zoom >= MAX_ZOOM)
-    this.daysButton?.setActive(!!this.nonWorkingDays.weekends || !!this.nonWorkingDays.holidays)
-    if (this.sortButton) syncSortButton(this.sortButton, this.sortSummary())
-    this.header?.fit()
+  }
+
+  private fieldsControl(): HeaderControl {
+    const hidden = (): string => {
+      const count = this.hiddenFieldCount()
+      return count ? tn('header.hiddenCount', count) : ''
+    }
+    return {
+      slot: 'query',
+      icon: 'columns-3',
+      label: t('header.fields'),
+      state: hidden,
+      open: (anchor) => {
+        const props = this.fieldsProps()
+        if (props) openFieldsPopover(anchor, props)
+      },
+      chip: (button) =>
+        button
+          .setIcon('columns-3')
+          .setLabel(t('header.fields'))
+          .setDetail(hidden())
+          .setActive(this.fields[this.currentView] !== undefined),
+      sheet: {
+        render: (parent, changed) => {
+          const props = this.fieldsProps(changed)
+          if (props) renderFieldsPanel(parent, props)
+        }
+      }
+    }
+  }
+
+  /** The timeline's own options: Today, the scale, the zoom and the non-working days. */
+  private timelineControls(): HeaderControl[] {
+    const daysLabel = t('timeline.nonWorkingDays')
+    return [
+      {
+        slot: 'options',
+        icon: 'calendar-check',
+        label: t('gantt.today'),
+        open: () => this.scrollToToday(),
+        more: true
+      },
+      {
+        slot: 'options',
+        icon: 'calendar-range',
+        label: t('header.scale'),
+        state: () => granularityLabel(this.granularity),
+        open: (anchor) => this.openScaleMenu(anchor),
+        chip: (button) => button.setLabel(granularityLabel(this.granularity)).setChevron(true),
+        more: true
+      },
+      {
+        slot: 'options',
+        icon: 'zoom-in',
+        label: t('timeline.zoom'),
+        render: (parent) => this.renderZoomStepper(parent),
+        more: (menu) => {
+          menu.addItem((item) =>
+            item
+              .setTitle(t('timeline.zoomIn'))
+              .setIcon('zoom-in')
+              .setDisabled(this.zoom >= MAX_ZOOM)
+              .onClick(() => this.setZoom(stepZoom(this.zoom, 1)))
+          )
+          menu.addItem((item) =>
+            item
+              .setTitle(t('timeline.zoomOut'))
+              .setIcon('zoom-out')
+              .setDisabled(this.zoom <= MIN_ZOOM)
+              .onClick(() => this.setZoom(stepZoom(this.zoom, -1)))
+          )
+        }
+      },
+      {
+        slot: 'options',
+        icon: 'calendar-off',
+        label: daysLabel,
+        open: (anchor) => this.openNonWorkingDays(anchor),
+        chip: (button) =>
+          button
+            .setIcon('calendar-off')
+            .setLabel('')
+            .setTooltip(daysLabel)
+            .setActive(!!this.nonWorkingDays.weekends || !!this.nonWorkingDays.holidays),
+        more: true
+      }
+    ]
+  }
+
+  /** The zoom stepper, kept current by the header's sync in the row and by its own steps in the Tune list. */
+  private renderZoomStepper(parent: HTMLElement): () => void {
+    const zoomTo = (zoom: number): void => {
+      this.setZoom(zoom)
+      sync()
+    }
+    const stepper = new Stepper(parent, {
+      decreaseLabel: t('timeline.zoomOut'),
+      increaseLabel: t('timeline.zoomIn'),
+      resetLabel: t('timeline.resetZoom'),
+      onDecrease: () => zoomTo(stepZoom(this.zoom, -1)),
+      onIncrease: () => zoomTo(stepZoom(this.zoom, 1)),
+      onReset: () => zoomTo(100)
+    })
+    const sync = (): void => {
+      stepper.setValue(`${this.zoom}%`, this.zoom <= MIN_ZOOM, this.zoom >= MAX_ZOOM)
+    }
+    sync()
+    return sync
+  }
+
+  /** Collapse or expand every task, as the state stood when the header was drawn. */
+  private collapseControl(scope: ProjectScope): HeaderControl {
+    const anyCollapsed = collapsedTaskIds(this.plugin.settings, scope.projects).size > 0
+    const icon = anyCollapsed ? 'chevrons-up-down' : 'chevrons-down-up'
+    const label = anyCollapsed ? t('gantt.expandAll') : t('gantt.collapseAll')
+    return {
+      slot: 'options',
+      icon,
+      label,
+      open: () => this.toggleCollapseAll(scope, anyCollapsed),
+      chip: (button) => button.setIcon(icon).setLabel('').setTooltip(label),
+      more: true
+    }
   }
 
   /** Replaces a body the filter has emptied with a way back: the one condition that frees the most tasks. */
@@ -798,56 +977,10 @@ export class ProjectView extends ItemView {
     if (this.activeSavedViewId && this.viewChanges().length) await this.handleSavedViewUpdate(this.activeSavedViewId)
   }
 
-  private renderQuerySlot(parent: HTMLElement): void {
-    this.searchBox = new SearchBox(parent, this.searchProps())
-    this.filterButton = new ChipButton(parent)
-      .setIcon('list-filter')
-      .setLabel(t('header.filter'))
-      .setAriaLabel(t('header.filter'))
-      .onClick(() => this.openFilter())
-    this.sortButton = null
-    this.groupButton = null
-    this.fieldsButton = null
-    if (this.currentView !== 'gantt') {
-      const sortButton = new ChipButton(parent).setAriaLabel(t('header.sort'))
-      sortButton.onClick(() => this.openSort(sortButton.el))
-      this.sortButton = sortButton
-    }
-    if (this.currentView === 'kanban') {
-      const groupButton = new ChipButton(parent).setIcon('group').setAriaLabel(t('header.group'))
-      groupButton.onClick(() => this.openGroup(groupButton.el))
-      this.groupButton = groupButton
-    }
-    const fieldsButton = new ChipButton(parent)
-      .setIcon('columns-3')
-      .setLabel(t('header.fields'))
-      .setAriaLabel(t('header.fields'))
-    fieldsButton.onClick(() => this.openFields(fieldsButton.el))
-    this.fieldsButton = fieldsButton
-  }
-
-  private searchProps(): SearchBoxProps {
-    return {
-      value: this.query.text,
-      label: t('header.search'),
-      placeholder: t('taskForm.searchTasks'),
-      clearLabel: t('common.clear'),
-      onChange: (value) => {
-        this.query.text = value
-        this.syncHeader()
-        this.refreshSubview()
-      }
-    }
-  }
-
   private openFilter(): void {
     this.queryBarOpen = true
     if (!this.filterBar) this.renderFilterBar()
     this.filterBar?.openPicker()
-  }
-
-  private openSort(anchor: HTMLElement): void {
-    openSortPopover(anchor, this.sortProps())
   }
 
   /** What the sort panel edits; `after` runs after each change, for a host that follows it. */
@@ -867,11 +1000,6 @@ export class ProjectView extends ItemView {
         sorted()
       }
     }
-  }
-
-  private openFields(anchor: HTMLElement): void {
-    const props = this.fieldsProps()
-    if (props) openFieldsPopover(anchor, props)
   }
 
   private fieldsProps(after?: () => void): FieldsPopoverProps | null {
@@ -901,73 +1029,6 @@ export class ProjectView extends ItemView {
     const catalog = scope.fieldCatalog()
     const shown = shownFields(this.fields, this.currentView, catalog)
     return shownFields({}, this.currentView, catalog).filter((id) => !shown.includes(id)).length
-  }
-
-  /** The query and option controls as the Tune button lists them in a narrow header. */
-  private tuneItems(): TuneItem[][] {
-    const scope = this.projectScope
-    const primary = scope?.primary
-    if (!scope || !primary) return []
-    const mode: TuneItem = {
-      icon: MODE_ICONS[this.currentView],
-      label: t('header.mode'),
-      state: modeLabel(this.currentView),
-      onOpen: (anchor) => this.showModeMenu(anchor, scope, primary)
-    }
-    const filters = countActiveFilters(this.query.filter)
-    const sort = this.sortSummary()
-    const hidden = this.hiddenFieldCount()
-    const query: TuneItem[] = [
-      {
-        icon: 'search',
-        label: t('header.search'),
-        state: this.query.text.trim(),
-        onOpen: (anchor) => openSearchPopover(anchor, this.searchProps())
-      },
-      {
-        icon: 'list-filter',
-        label: t('header.filter'),
-        state: filters ? String(filters) : '',
-        onOpen: () => this.openFilter()
-      }
-    ]
-    if (this.currentView !== 'gantt') {
-      query.push({
-        icon: 'arrow-down-up',
-        label: t('header.sort'),
-        state: sort ? `${sort.label} ${sort.more}`.trim() : '',
-        onOpen: (anchor) => this.openSort(anchor)
-      })
-    }
-    if (this.currentView === 'kanban') {
-      query.push({
-        icon: 'group',
-        label: t('header.group'),
-        state: this.groupSummary(),
-        onOpen: (anchor) => this.openGroup(anchor)
-      })
-    }
-    query.push({
-      icon: 'columns-3',
-      label: t('header.fields'),
-      state: hidden ? tn('header.hiddenCount', hidden) : '',
-      onOpen: (anchor) => this.openFields(anchor)
-    })
-    const options = this.viewOptions(scope).map((option): TuneItem => {
-      if (option !== 'zoom') return { icon: option.icon, label: option.label, state: option.value, onOpen: option.run }
-      return {
-        icon: 'zoom-in',
-        label: t('timeline.zoom'),
-        control: (parent) => {
-          const sync = (): void => {
-            stepper.setValue(`${this.zoom}%`, this.zoom <= MIN_ZOOM, this.zoom >= MAX_ZOOM)
-          }
-          const stepper = new Stepper(parent, this.zoomProps(sync))
-          sync()
-        }
-      }
-    })
-    return [[mode], query, options]
   }
 
   /** Rebuilt rather than refreshed, so the table keeps its scroll position while its columns change. */
@@ -1028,177 +1089,6 @@ export class ProjectView extends ItemView {
     }
   }
 
-  /** The phone's sheet: a tab for each query control this mode has, and how many tasks it leaves. */
-  private tuneSheet(): TuneSheetProps {
-    const tabs: SheetTab[] = []
-    const setup = this.filterSetup()
-    if (setup) {
-      tabs.push({
-        id: 'filter',
-        label: t('header.filter'),
-        badge: () => countActiveFilters(this.query.filter),
-        render: (parent, changed) =>
-          renderFilterPanel(
-            parent,
-            setup,
-            () => {
-              this.handleFilterMutation()
-              changed()
-            },
-            'list',
-            { showClear: false }
-          )
-      })
-    }
-    if (this.currentView !== 'gantt') {
-      tabs.push({
-        id: 'sort',
-        label: t('header.sort'),
-        render: (parent, changed) => renderSortPanel(parent, this.sortProps(changed))
-      })
-    }
-    if (this.currentView === 'kanban') {
-      tabs.push({
-        id: 'group',
-        label: t('header.group'),
-        render: (parent, changed) => {
-          const props = this.groupProps(changed)
-          if (props) renderGroupPanel(parent, props)
-        }
-      })
-    }
-    tabs.push({
-      id: 'fields',
-      label: t('header.fields'),
-      render: (parent, changed) => {
-        const props = this.fieldsProps(changed)
-        if (props) renderFieldsPanel(parent, props)
-      }
-    })
-    return {
-      tabs,
-      clear: {
-        label: t('filter.clearAll'),
-        canClear: () => countActiveFilters(this.query.filter) > 0,
-        onClear: () => {
-          this.query.filter.conditions = []
-          this.query.filter.showArchived = false
-          this.handleFilterMutation()
-        }
-      },
-      doneLabel: () => tn('header.showTasks', this.taskCounts().shown)
-    }
-  }
-
-  /** The phone's "More" menu: the view mode and the options the header has no room for. */
-  private fillMoreMenu(menu: PlatformMenu, anchor: HTMLElement): void {
-    const scope = this.projectScope
-    const primary = scope?.primary
-    if (!scope || !primary) return
-    this.addModeItems(menu, scope, primary)
-    const options = this.viewOptions(scope)
-    if (options.length) menu.addSeparator()
-    for (const option of options) {
-      if (option === 'zoom') {
-        menu.addItem((item) =>
-          item
-            .setTitle(t('timeline.zoomIn'))
-            .setIcon('zoom-in')
-            .setDisabled(this.zoom >= MAX_ZOOM)
-            .onClick(() => this.setZoom(stepZoom(this.zoom, 1)))
-        )
-        menu.addItem((item) =>
-          item
-            .setTitle(t('timeline.zoomOut'))
-            .setIcon('zoom-out')
-            .setDisabled(this.zoom <= MIN_ZOOM)
-            .onClick(() => this.setZoom(stepZoom(this.zoom, -1)))
-        )
-        continue
-      }
-      const title = option.value ? `${option.label}: ${option.value}` : option.label
-      menu.addItem((item) =>
-        item
-          .setTitle(title)
-          .setIcon(option.icon)
-          .onClick(() => option.run(anchor))
-      )
-    }
-    if (this.currentView === 'gantt') {
-      menu.addSeparator()
-      menu.addItem((item) =>
-        item
-          .setTitle(t('projectView.addMilestone'))
-          .setIcon('diamond')
-          .onClick(() => this.addTask(anchor, { type: 'milestone' }))
-      )
-    }
-  }
-
-  private renderOptionsSlot(parent: HTMLElement, scope: ProjectScope): void {
-    this.zoomStepper = null
-    this.daysButton = null
-    for (const option of this.viewOptions(scope)) {
-      if (option === 'zoom') {
-        this.zoomStepper = new Stepper(parent, this.zoomProps())
-        continue
-      }
-      const chip = new ChipButton(parent).setAriaLabel(option.label)
-      if (option.chip === 'value') chip.setLabel(option.value ?? '').setChevron(true)
-      else chip.setIcon(option.icon).setLabel(option.chip === 'label' ? option.label : '')
-      if (option.chip === 'icon') chip.setTooltip(option.label)
-      chip.onClick(() => option.run(chip.el))
-      if (option.id === 'days') this.daysButton = chip
-    }
-  }
-
-  /**
-   * The mode's own controls in their order: on the timeline Today, the scale, the zoom and the
-   * non-working days, then collapse on anything but the board. The options slot, the Tune list
-   * and the More menu all draw this list; `zoom` stands for the stepper, which each draws its own way.
-   */
-  private viewOptions(scope: ProjectScope): (ViewOption | 'zoom')[] {
-    const options: (ViewOption | 'zoom')[] = []
-    if (this.currentView === 'gantt') {
-      options.push(
-        {
-          id: 'today',
-          icon: 'calendar-check',
-          label: t('gantt.today'),
-          chip: 'label',
-          run: () => this.scrollToToday()
-        },
-        {
-          id: 'scale',
-          icon: 'calendar-range',
-          label: t('header.scale'),
-          value: granularityLabel(this.granularity),
-          chip: 'value',
-          run: (anchor) => this.openScaleMenu(anchor)
-        },
-        'zoom',
-        {
-          id: 'days',
-          icon: 'calendar-off',
-          label: t('timeline.nonWorkingDays'),
-          chip: 'icon',
-          run: (anchor) => this.openNonWorkingDays(anchor)
-        }
-      )
-    }
-    if (this.currentView !== 'kanban') {
-      const anyCollapsed = collapsedTaskIds(this.plugin.settings, scope.projects).size > 0
-      options.push({
-        id: 'collapse',
-        icon: anyCollapsed ? 'chevrons-up-down' : 'chevrons-down-up',
-        label: anyCollapsed ? t('gantt.expandAll') : t('gantt.collapseAll'),
-        chip: 'icon',
-        run: () => this.toggleCollapseAll(scope, anyCollapsed)
-      })
-    }
-    return options
-  }
-
   private scrollToToday(): void {
     if (this.subview instanceof GanttView) this.subview.scrollToToday()
   }
@@ -1214,22 +1104,6 @@ export class ProjectView extends ItemView {
       )
     }
     showMenuBelow(menu, anchor)
-  }
-
-  /** The zoom stepper's handlers; `onZoom` runs after each step, for a stepper the header doesn't keep current. */
-  private zoomProps(onZoom?: () => void): StepperProps {
-    const zoomTo = (zoom: number): void => {
-      this.setZoom(zoom)
-      onZoom?.()
-    }
-    return {
-      decreaseLabel: t('timeline.zoomOut'),
-      increaseLabel: t('timeline.zoomIn'),
-      resetLabel: t('timeline.resetZoom'),
-      onDecrease: () => zoomTo(stepZoom(this.zoom, -1)),
-      onIncrease: () => zoomTo(stepZoom(this.zoom, 1)),
-      onReset: () => zoomTo(100)
-    }
   }
 
   private openNonWorkingDays(anchor: HTMLElement): void {
@@ -1313,23 +1187,6 @@ export class ProjectView extends ItemView {
     void this.persistFilter()
     this.renderHeader()
     this.renderCurrentView()
-  }
-
-  private renderActionsSlot(parent: HTMLElement): void {
-    const add = new SplitButton(parent).setIcon('plus').setLabel(t('projectView.addTask'))
-    add.onClick(() => this.addTask(add.el))
-    if (this.currentView === 'gantt') {
-      add.onMenu(t('header.moreToAdd'), (anchor) => {
-        const menu = new Menu()
-        menu.addItem((item) =>
-          item
-            .setTitle(t('projectView.addMilestone'))
-            .setIcon('diamond')
-            .onClick(() => this.addTask(add.el, { type: 'milestone' }))
-        )
-        showMenuBelow(menu, anchor, 'right')
-      })
-    }
   }
 
   private filterSetup(): FilterSetup | null {
