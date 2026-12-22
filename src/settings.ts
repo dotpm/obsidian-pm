@@ -74,7 +74,12 @@ export class PMSettingTab extends PluginSettingTab {
             control: {
               type: 'dropdown',
               key: 'defaultView',
-              options: { table: t('views.table'), gantt: t('views.gantt'), kanban: t('views.kanban') }
+              options: {
+                table: t('views.table'),
+                gantt: t('views.gantt'),
+                kanban: t('views.kanban'),
+                calendar: t('views.calendar')
+              }
             }
           },
           {
