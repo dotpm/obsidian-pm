@@ -183,7 +183,8 @@ export function mount(root: HTMLElement, snapshot: Snapshot, options: MountOptio
   })
 
   const body = root.createDiv('pm-snapshot-body')
-  let mode = options.mode ?? snapshot.view.mode
+  // A mode this page can't draw, like the plugin's calendar, opens on the table.
+  let mode = options.mode ?? (isViewMode(snapshot.view.mode) ? snapshot.view.mode : 'table')
   const paint = (): void => {
     body.empty()
     body.removeClass('pm-gantt-view', 'pm-kanban-view')

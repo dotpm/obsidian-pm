@@ -31,13 +31,14 @@ export interface FieldsPopoverProps {
 const tabs = (): { id: ViewMode; label: string }[] => [
   { id: 'table', label: t('header.fieldsTable') },
   { id: 'kanban', label: t('header.fieldsBoard') },
-  { id: 'gantt', label: t('header.fieldsTimeline') }
+  { id: 'gantt', label: t('header.fieldsTimeline') },
+  { id: 'calendar', label: t('header.fieldsCalendar') }
 ]
 
 /**
  * Which fields each presentation shows and in what order, one tab per presentation: the
- * table's columns (with their widths), what a board card carries, and the text beside a
- * timeline bar.
+ * table's columns (with their widths), what a board card carries, the text beside a
+ * timeline bar, and what a calendar entry shows after its title.
  */
 export function renderFieldsPanel(parent: HTMLElement, props: FieldsPopoverProps): void {
   const root = parent.createDiv('pm-fields-pop')

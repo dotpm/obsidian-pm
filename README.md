@@ -2,7 +2,7 @@
 
 # dotpm
 
-**Project management inside Obsidian. Table, Gantt timeline and Kanban board views over plain Markdown notes.**
+**Project management inside Obsidian. Table, Gantt timeline, Kanban board and calendar views over plain Markdown notes.**
 
 [![Obsidian community plugin](https://img.shields.io/badge/Obsidian-community%20plugin-7c3aed?logo=obsidian&logoColor=white)](https://obsidian.md/plugins?id=project-manager)
 [![Downloads](https://img.shields.io/github/downloads/dotpm/obsidian-pm/total?color=2ea44f)](https://github.com/dotpm/obsidian-pm/releases)
@@ -45,7 +45,7 @@ Needs Obsidian 1.13 or newer. Works on desktop and mobile.
 1. Click the timeline icon in the ribbon, or run **dotpm: Open projects pane**.
 2. Click **New project**, give it a name, and open it.
 3. Click **Add task**. Set a status, a due date, an assignee, whatever you need.
-4. Switch between **Table**, **Timeline** and **Board** from the last part of the path at the top of the view.
+4. Switch between **Table**, **Timeline**, **Board** and **Calendar** from the last part of the path at the top of the view.
 5. Look in your vault. There is a `Projects/Your project.md` note and a `Projects/Your project_tasks/` folder with one note per task.
 
 Already have notes you want as tasks? Run **dotpm: Import notes as tasks**. To turn an existing note into a project, add `pm-project: true` to its properties and run **dotpm: Open current file as project**.
@@ -69,6 +69,10 @@ Dragging a bar reschedules the task, dragging its edge changes the duration, and
 One column per status, or per priority, assignee, tag, type or custom field. Dragging a card to another column changes that value, and columns can be reordered or hidden. Cards show priority, assignees, tags and due date.
 
 <video src="https://github.com/user-attachments/assets/316fc43b-6915-499a-a6ad-0680c462d014" autoplay loop muted playsinline width="600"></video>
+
+### Calendar
+
+A month, a week or the next five days at a time. A task with a start and a due date runs across the days between, one with a single date sits on that day, and milestones are diamonds. Dragging a task to another day moves it and keeps its length, dragging either end changes that date alone, and the plus on a day adds a task there. Subtasks show alongside their parents, and the filter and search apply as in the other views.
 
 ## Features
 

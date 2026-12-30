@@ -131,20 +131,31 @@ export function renderPanelSections({ section, row }: GalleryLayout): void {
   })
 
   const fields = section('Fields panel', 'panel-fields')
-  const fieldsRow = row(fields, 'table columns with widths / board card')
+  const fieldsRow = row(
+    fields,
+    'table columns with widths / board card / calendar entry with assignees and a custom field'
+  )
   const catalog = { customFields: CUSTOM_FIELDS, multi: false }
   const tableFields: ViewFields = {
     table: { visible: ['title', 'status', 'due', 'cf:estimate'], widths: { due: 120 } }
   }
   renderFieldsPanel(frame(fieldsRow, 320), { mode: 'table', fields: tableFields, catalog, onChange: noop })
   renderFieldsPanel(frame(fieldsRow, 320), { mode: 'kanban', fields: {}, catalog, onChange: noop })
+  const calendarFields: ViewFields = { calendar: { visible: ['title', 'assignees', 'cf:client'] } }
+  renderFieldsPanel(frame(fieldsRow, 320), {
+    mode: 'calendar',
+    fields: calendarFields,
+    catalog: { ...catalog, multi: true },
+    onChange: noop
+  })
 
   const saved = section('Saved views panel', 'panel-saved-views')
   const savedRow = row(saved, 'the active view with unsaved changes / the list at rest')
   const views = [
     { id: 'v1', name: 'Sprint 14', modeIcon: 'kanban', isDefault: true },
     { id: 'v2', name: 'Overdue', modeIcon: 'table' },
-    { id: 'v3', name: 'Launch plan', modeIcon: 'chart-gantt' }
+    { id: 'v3', name: 'Launch plan', modeIcon: 'chart-gantt' },
+    { id: 'v4', name: 'This month', modeIcon: 'calendar-days' }
   ]
   const savedProps = {
     views,
