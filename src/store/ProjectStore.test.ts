@@ -18,7 +18,7 @@ import {
   findTask,
   flattenTasks
 } from '@dotpm/core'
-import { ProjectStore, TaskFileNameConflictError, UnreadableNoteError } from './ProjectStore'
+import { ProjectNameConflictError, ProjectStore, TaskFileNameConflictError, UnreadableNoteError } from './ProjectStore'
 import { projectTaskFolder } from './vaultFs'
 import { VaultIndex } from './VaultIndex'
 
@@ -665,6 +665,60 @@ describe('ProjectStore archiving', () => {
     expect(child.archived).toBe(true)
     expect(child.filePath).toBe('Projects/Tree/_tasks/Archive/child.md')
   })
+
+  it('numbers a task archived under a name an archived task already holds', async () => {
+    const { store, vault } = newStore()
+    const project = await store.createProject('Ops', 'Projects')
+    const first = await addNamed(store, project, 'Weekly review')
+    await store.archiveTask(project, first.id)
+    const second = await addNamed(store, project, 'Weekly review')
+    const other = await addNamed(store, project, 'Other')
+
+    await store.archiveTasks(project, [second.id, other.id])
+
+    expect(first.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review.md')
+    expect(second.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review 1.md')
+    expect(other.filePath).toBe('Projects/Ops/_tasks/Archive/other.md')
+    for (const task of [first, second, other]) {
+      expect(task.archived).toBe(true)
+      expect(vault.getAbstractFileByPath(expectDefined(task.filePath))).not.toBeNull()
+    }
+
+    await store.updateTask(project, second.id, { description: 'Notes' })
+    expect(second.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review 1.md')
+  })
+
+  it('numbers a task unarchived under a name a live task already holds', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Ops', 'Projects')
+    const first = await addNamed(store, project, 'Weekly review')
+    await store.archiveTask(project, first.id)
+    const second = await addNamed(store, project, 'Weekly review')
+
+    await store.unarchiveTask(project, first.id)
+
+    expect(first.archived).toBe(false)
+    expect(first.filePath).toBe('Projects/Ops/_tasks/weekly-review 1.md')
+    expect(second.filePath).toBe('Projects/Ops/_tasks/weekly-review.md')
+  })
+
+  it('renumbers a numbered task instead of adding a second number', async () => {
+    const { store } = newStore()
+    const project = await store.createProject('Ops', 'Projects')
+    for (let round = 0; round < 2; round++) {
+      const a = await addNamed(store, project, 'Weekly review')
+      const b = await addNamed(store, project, 'Weekly review')
+      await store.archiveTasks(project, [a.id, b.id])
+    }
+    const live = await addNamed(store, project, 'Weekly review')
+    const numbered = await addNamed(store, project, 'Weekly review')
+    expect(numbered.filePath).toBe('Projects/Ops/_tasks/weekly-review 1.md')
+
+    await store.archiveTask(project, numbered.id)
+
+    expect(numbered.filePath).toBe('Projects/Ops/_tasks/Archive/weekly-review 4.md')
+    expect(live.filePath).toBe('Projects/Ops/_tasks/weekly-review.md')
+  })
 })
 
 describe('ProjectStore metadataCache fast path', () => {
@@ -1115,16 +1169,27 @@ describe('ProjectStore on a case-insensitive filesystem', () => {
     await expect(store.createProject('personal', 'Projects')).rejects.toThrow('already exists here')
   })
 
-  it('leaves a project note alone when its new title is taken by a differently-cased sibling', async () => {
+  it('refuses a new title a differently-cased sibling project already holds', async () => {
     const { store, app } = newCaseInsensitiveStore()
     await store.createProject('Beta', 'Projects')
     const project = await store.createProject('Alpha', 'Projects')
 
-    await store.updateProject(project, { title: 'beta' })
+    await expect(store.updateProject(project, { title: 'beta' })).rejects.toBeInstanceOf(ProjectNameConflictError)
 
-    expect(project.title).toBe('beta')
+    expect(project.title).toBe('Alpha')
     expect(project.filePath).toBe('Projects/Alpha/Alpha.md')
     expect(app.vault.getAbstractFileByPath('Projects/Beta/Beta.md')).toBeInstanceOf(TFile)
+  })
+
+  it('renames nothing when only the letter case of the title changes', async () => {
+    const { store, app } = newCaseInsensitiveStore()
+    const project = await store.createProject('Alpha', 'Projects')
+
+    await store.updateProject(project, { title: 'alpha' })
+
+    expect(project.title).toBe('alpha')
+    expect(project.filePath).toBe('Projects/Alpha/Alpha.md')
+    expect(app.vault.getAbstractFileByPath('Projects/Alpha/Alpha.md')).toBeInstanceOf(TFile)
   })
 })
 
@@ -1649,6 +1714,64 @@ describe('ProjectStore project folders', () => {
     expect(app.vault.getAbstractFileByPath('Projects/Beta/_tasks/card.md')).toBeInstanceOf(TFile)
   })
 
+  it('refuses a new title another project already holds and leaves the project as it was', async () => {
+    const { store, app } = syncedStore()
+    await store.createProject('Beta', 'Projects')
+    const project = await store.createProject('Alpha', 'Projects')
+
+    await expect(store.updateProject(project, { title: 'Beta', color: '#123456' })).rejects.toThrow(
+      'A project named "Beta" already exists here.'
+    )
+    await flush()
+
+    expect(project.title).toBe('Alpha')
+    expect(project.color).not.toBe('#123456')
+    expect(project.filePath).toBe('Projects/Alpha/Alpha.md')
+    const content = await app.vault.cachedRead(fileAt(app, 'Projects/Alpha/Alpha.md'))
+    expect(content).toContain('title: "Alpha"')
+  })
+
+  it('refuses a new title whose folder name a folder beside the project already holds', async () => {
+    const { store, app } = syncedStore()
+    await app.vault.createFolder('Projects/Beta')
+    const project = await store.createProject('Alpha', 'Projects')
+
+    await expect(store.updateProject(project, { title: 'Beta' })).rejects.toBeInstanceOf(ProjectNameConflictError)
+
+    expect(project.title).toBe('Alpha')
+    expect(project.filePath).toBe('Projects/Alpha/Alpha.md')
+  })
+
+  it('moves the folder once when the title is edited and the vault reports the rename mid-move', async () => {
+    const { store, app } = syncedStore()
+    const project = await store.createProject('Alpha', 'Projects')
+    const task = await addNamed(store, project, 'Card')
+    // Obsidian's moves finish on disk, and renameFile updates links, after the vault already shows the new path.
+    const tick = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 0))
+    const rename = app.vault.rename.bind(app.vault)
+    app.vault.rename = async (file, newPath) => {
+      await rename(file, newPath)
+      if (file instanceof TFolder) await tick()
+    }
+    const renameFile = app.fileManager.renameFile.bind(app.fileManager)
+    app.fileManager.renameFile = async (file, newPath) => {
+      await renameFile(file, newPath)
+      await tick()
+    }
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await store.updateProject(project, { title: 'Beta' })
+    await flush()
+    const logged = errors.mock.calls.length
+    errors.mockRestore()
+
+    expect(project.filePath).toBe('Projects/Beta/Beta.md')
+    expect(app.vault.getAbstractFileByPath('Projects/Alpha')).toBeNull()
+    expect(app.vault.getAbstractFileByPath('Projects/Beta/_tasks/card.md')).toBeInstanceOf(TFile)
+    expect(task.filePath).toBe('Projects/Beta/_tasks/card.md')
+    expect(logged).toBe(0)
+  })
+
   describe('a project loaded from the metadata cache and then renamed', () => {
     const renamedFromCache = async (): Promise<{ store: ProjectStore; app: App; project: Project; task: Task }> => {
       const { store: seed, app } = newIndexedStore()
@@ -1688,20 +1811,6 @@ describe('ProjectStore project folders', () => {
       const content = await app.vault.cachedRead(fileAt(app, 'Projects/Beta/_tasks/renamed-card.md'))
       expect(content).toContain('card body')
     })
-  })
-
-  it('leaves the note where it is when the new title collides with an existing note', async () => {
-    const { store, app } = syncedStore()
-    await store.createProject('Beta', 'Projects')
-    const project = await store.createProject('Alpha', 'Projects')
-
-    await store.updateProject(project, { title: 'Beta' })
-    await flush()
-
-    expect(project.filePath).toBe('Projects/Alpha/Alpha.md')
-    expect(project.title).toBe('Beta')
-    const content = await app.vault.cachedRead(fileAt(app, 'Projects/Alpha/Alpha.md'))
-    expect(content).toContain('title: "Beta"')
   })
 
   it('keeps a project attached to its tasks when its folder is renamed', async () => {

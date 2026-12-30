@@ -24,8 +24,8 @@ describe('dom shim', () => {
 
   it('empties, sets text and toggles classes', () => {
     const el = createDiv({ cls: 'x' })
-    el.createSpan({ text: 'one' })
-    el.createSpan({ text: 'two' })
+    el.createSpan({ text: 'One' })
+    el.createSpan({ text: 'Two' })
     el.empty()
     expect(el.childNodes.length).toBe(0)
     el.setText('Plain')

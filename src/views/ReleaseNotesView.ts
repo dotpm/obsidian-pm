@@ -1,7 +1,16 @@
-import { Component, ItemView, MarkdownRenderer, type ViewStateResult, WorkspaceLeaf } from 'obsidian'
+import {
+  Component,
+  type HoverParent,
+  type HoverPopover,
+  ItemView,
+  MarkdownRenderer,
+  type ViewStateResult,
+  WorkspaceLeaf
+} from 'obsidian'
 import type PMPlugin from '#main'
 import { formatDateLong, parseChangelog, releaseNotesSince, t } from '@dotpm/core'
 import { EmptyState } from '@dotpm/ui'
+import { handleMarkdownLinks } from '#ui/markdownLinks'
 
 export const PM_RELEASE_NOTES_VIEW_TYPE = 'pm-release-notes'
 
@@ -15,7 +24,8 @@ export interface ReleaseNotesState {
   [key: string]: unknown
 }
 
-export class ReleaseNotesView extends ItemView {
+export class ReleaseNotesView extends ItemView implements HoverParent {
+  hoverPopover: HoverPopover | null = null
   plugin: PMPlugin
   private state: ReleaseNotesState = {}
   private notes = new Component()
@@ -48,6 +58,7 @@ export class ReleaseNotesView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.contentEl.addClass('pm-release-notes')
+    handleMarkdownLinks(this.contentEl, { app: this.app, sourcePath: '', hoverParent: this })
     await this.render()
   }
 

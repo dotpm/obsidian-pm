@@ -109,13 +109,13 @@ export function renderSnapshotTable(container: HTMLElement, model: ViewModel): H
   const table = wrapper.createEl('table', { cls: 'pm-table' })
   const hrow = table.createEl('thead').createEl('tr')
 
-  hrow.createEl('th').setCssStyles({ width: '32px' })
+  hrow.createEl('th', { cls: 'pm-table-cell-expand' })
   for (const id of columns) {
     const th = hrow.createEl('th', { text: viewFieldLabel(id, customFields) })
     const width = columnWidth(model.fields, id)
     const titleMin = id === 'title' ? model.fields.table?.widths?.title : undefined
     if (width !== undefined) th.setCssStyles({ width: `${width}px`, minWidth: `${width}px` })
-    else th.setCssStyles({ width: 'auto', minWidth: titleMin === undefined ? '' : `${titleMin}px` })
+    else if (titleMin !== undefined) th.setCssStyles({ minWidth: `${titleMin}px` })
     const rank = model.sort.findIndex((rule) => rule.key === id)
     if (rank >= 0) {
       const indicator = th.createSpan({

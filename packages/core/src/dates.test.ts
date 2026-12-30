@@ -128,6 +128,11 @@ describe('custom date format', () => {
     expect(formatDate('2026-03-08')).toBe('Day 8 of March')
   })
 
+  it('keeps a bracket that opens no literal', () => {
+    setDateFormat('[[Day] D')
+    expect(formatDate('2026-03-08')).toBe('[Day 8')
+  })
+
   it('returns an empty string for empty or invalid dates', () => {
     setDateFormat('YYYY-MM-DD')
     expect(formatDate('')).toBe('')

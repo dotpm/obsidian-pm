@@ -12,7 +12,8 @@ import {
   priorityIconSetLabels,
   makeDefaultFilter,
   makeTask,
-  displayName
+  displayName,
+  t
 } from '@dotpm/core'
 import {
   renderDueChip,
@@ -334,7 +335,7 @@ export class StyleguideView extends ItemView {
         return
       }
       pop = new Popover({ anchor: btn.buttonEl, width: 220, onClose: () => (pop = null) })
-      pop.contentEl.createDiv({ text: 'Popover content: anything Menu cannot host.' })
+      pop.contentEl.createDiv({ text: 'Popover content: anything a menu cannot host.' })
       const search = pop.contentEl.createEl('input', { type: 'text' })
       search.placeholder = 'A focusable input'
       pop.open()
@@ -369,7 +370,7 @@ export class StyleguideView extends ItemView {
     const inheritedRow = inherited.createDiv('pm-cf-row pm-cf-row--inherited')
     inheritedRow.createSpan({ cls: 'pm-cf-name', text: 'Client' })
     inheritedRow.createSpan({ cls: 'pm-cf-type', text: customFieldTypeLabels().text })
-    inheritedRow.createSpan({ cls: 'pm-cf-source', text: 'from Platform' })
+    inheritedRow.createSpan({ cls: 'pm-cf-source', text: t('projectEdit.from', { source: 'Platform' }) })
     new IconButton(inheritedRow).setIcon('eye').setTooltip('Hide on this project').onClick(noop)
     new IconButton(inheritedRow).setIcon('pencil').setTooltip('Override on this project').onClick(noop)
 

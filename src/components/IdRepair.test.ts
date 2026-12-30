@@ -26,7 +26,9 @@ function taskRef(id: string, projectPath: string): TaskRef {
     completed: '',
     dependencies: [],
     assignees: [],
-    archived: false
+    archived: false,
+    logged: 0,
+    estimate: 0
   }
 }
 

@@ -173,7 +173,7 @@ export class ProjectView extends ItemView {
   /** The project last shown on its own, which "This project" returns to from a wider scope. */
   private anchorPath: string | null = null
   currentView: ViewMode
-  /** The saved filter plus the search text, which lives only as long as this view. */
+  /** The saved filter plus the search text, which lasts until the view moves to another scope. */
   query: TaskQuery = { filter: makeDefaultFilter(), text: '' }
   activeSavedViewId: string | null = null
   sort: SortRule[] = makeDefaultSort()
@@ -282,6 +282,7 @@ export class ProjectView extends ItemView {
     if (typeof state.anchor === 'string') this.anchorPath = state.anchor
     if (spec && (!this.spec || scopeKey(this.spec) !== scopeKey(spec))) {
       this.spec = spec
+      this.query.text = ''
       await this.loadScope()
     }
     await super.setState(state, result as import('obsidian').ViewStateResult)
@@ -400,6 +401,7 @@ export class ProjectView extends ItemView {
   }
 
   private async switchScope(spec: ScopeSpec): Promise<void> {
+    if (this.spec && scopeKey(this.spec) !== scopeKey(spec)) this.query.text = ''
     this.spec = spec
     await this.loadScope()
     await this.leaf.setViewState({ type: PM_PROJECT_VIEW_TYPE, state: this.getState() })
@@ -731,7 +733,7 @@ export class ProjectView extends ItemView {
         color: ref.color,
         parent,
         folder,
-        taskCount: index.counts(ref).total
+        taskCount: index.summary(ref).total
       })
       for (const child of index.childRefs(ref.path)) add(child, ref.path, folder)
     }

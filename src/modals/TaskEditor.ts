@@ -3,6 +3,8 @@ import {
   ButtonComponent,
   Component,
   ExtraButtonComponent,
+  type HoverParent,
+  type HoverPopover,
   Keymap,
   type KeymapEventHandler,
   Menu,
@@ -31,6 +33,7 @@ import { renderTaskFormFields } from './TaskFormFields'
 import { renderTimeTrackingPanel } from './TimeTrackingPanel'
 import { renderSubtasksPanel } from './SubtasksPanel'
 import { NoteLinkSuggest } from './NoteLinkSuggest'
+import { handleMarkdownLinks } from '#ui/markdownLinks'
 
 /** What the editor needs from whatever surface hosts it: a modal, a tab. */
 export interface TaskEditorHost {
@@ -40,7 +43,8 @@ export interface TaskEditorHost {
   scope: Scope
 }
 
-export class TaskEditor {
+export class TaskEditor implements HoverParent {
+  hoverPopover: HoverPopover | null = null
   private task: Task
   /** The task as it was when the editor opened, to diff against on save. */
   private original: Task
@@ -458,17 +462,6 @@ export class TaskEditor {
       })
     }
 
-    // Electron silently drops file:// under the target="_blank" MarkdownRenderer emits.
-    const attachFileLinkHandlers = () => {
-      descPreview.querySelectorAll<HTMLAnchorElement>('a.external-link').forEach((a) => {
-        if (!a.href.startsWith('file://')) return
-        a.addEventListener('click', (e) => {
-          e.preventDefault()
-          activeWindow.open(a.href)
-        })
-      })
-    }
-
     const renderPreview = async () => {
       descComp.unload()
       descComp = new Component()
@@ -476,7 +469,6 @@ export class TaskEditor {
       descPreview.empty()
       await MarkdownRenderer.render(this.app, this.task.description, descPreview, sourcePath, descComp)
       attachCheckboxListeners()
-      attachFileLinkHandlers()
     }
 
     const showEdit = (caret?: number) => {
@@ -578,23 +570,17 @@ export class TaskEditor {
       return current ? sourceOffsetOf(rendered + caret.offset) : undefined
     }
 
+    handleMarkdownLinks(descPreview, {
+      app: this.app,
+      sourcePath,
+      hoverParent: this.host.surface === 'tab' ? this : undefined,
+      open: (linktext, event) => this.openNote(linktext, event)
+    })
     descPreview.addEventListener('click', (e) => {
       const target = e.target as HTMLElement
       if (target.instanceOf(HTMLInputElement) && target.type === 'checkbox') return
 
-      const link = target.closest('a')
-
-      if (link) {
-        if (link.classList.contains('internal-link')) {
-          e.preventDefault()
-          e.stopPropagation()
-          void this.openNote(link.getAttribute('data-href') || link.getAttribute('href') || '', e)
-          return
-        }
-        return
-      }
-
-      if (target.instanceOf(HTMLImageElement)) return
+      if (target.closest('a') || target.instanceOf(HTMLImageElement)) return
 
       const selection = activeWindow.getSelection()
       if (selection && !selection.isCollapsed && descPreview.contains(selection.anchorNode)) return

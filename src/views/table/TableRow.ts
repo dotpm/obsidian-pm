@@ -248,7 +248,7 @@ export function updateSelectedRow(state: TableState): void {
     const idx = state.visibleRows.findIndex((f) => f.task.id === state.selectedTaskId)
     if (idx === -1) return
     const thead = state.wrapper.querySelector('thead')
-    const headerHeight = thead instanceof HTMLElement ? thead.offsetHeight : 0
+    const headerHeight = thead?.instanceOf(HTMLElement) ? thead.offsetHeight : 0
     state.wrapper.scrollTop = Math.max(0, idx * state.rowHeight + headerHeight - state.wrapper.clientHeight / 2)
     state.renderWindow()
     row = state.tableBody.querySelector(`tr[data-task-id="${state.selectedTaskId}"]`)

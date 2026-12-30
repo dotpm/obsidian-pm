@@ -1,6 +1,6 @@
 import type { App } from 'obsidian'
 import { TFile, normalizePath } from 'obsidian'
-import { type Project, type Task, findTaskById } from '@dotpm/core'
+import { type Project, type Task, findTaskById, taskFileName } from '@dotpm/core'
 import type { TaskRef } from './VaultIndex'
 import { ensureFolder, moveTaskAttachmentFolder, projectTaskFolder } from './vaultFs'
 
@@ -8,27 +8,39 @@ function subtree(task: Task): Task[] {
   return [task, ...task.subtasks.flatMap(subtree)]
 }
 
-/** Marks a path we're about to write, so the move doesn't read back as an external change. */
-type MarkSelfWrite = (path: string) => void
+interface MoveHooks {
+  /** Marks a path we're about to write, so the move doesn't read back as an external change. */
+  markSelfWrite: (path: string) => void
+  /** The file name in the folder, numbered when another note already holds it. */
+  freePath: (folder: string, fileName: string) => string
+}
+
+/**
+ * The name to number from in the target folder. A number the name already carries for its
+ * title goes, so a second move doesn't stack one number on another.
+ */
+function baseFileName(fileName: string, title: string): string {
+  const base = fileName.replace(/\.md$/, '')
+  const space = base.lastIndexOf(' ')
+  if (space < 0 || !/^\d+$/.test(base.slice(space + 1))) return fileName
+  const unnumbered = base.slice(0, space)
+  return unnumbered.toLowerCase() === taskFileName(title).replace(/\.md$/, '') ? `${unnumbered}.md` : fileName
+}
 
 /** Moves the file and its attachments, reporting whether they ended up there. */
-async function moveTaskFile(
-  app: App,
-  task: Task,
-  targetFolder: string,
-  markSelfWrite: MarkSelfWrite
-): Promise<boolean> {
+async function moveTaskFile(app: App, task: Task, targetFolder: string, hooks: MoveHooks): Promise<boolean> {
   if (!task.filePath) return false
 
   const fileName = task.filePath.split('/').pop()
   if (!fileName) return false
-  const newPath = normalizePath(targetFolder + '/' + fileName)
-  if (newPath === task.filePath) return true
+  if (normalizePath(targetFolder + '/' + fileName) === task.filePath) return true
 
   const file = app.vault.getAbstractFileByPath(task.filePath)
   if (!(file instanceof TFile)) return false
 
   const oldPath = task.filePath
+  const newPath = hooks.freePath(targetFolder, baseFileName(fileName, task.title))
+  const { markSelfWrite } = hooks
   markSelfWrite(oldPath)
   markSelfWrite(newPath)
   markSelfWrite(oldPath.replace(/\.md$/, ''))
@@ -39,12 +51,7 @@ async function moveTaskFile(
   return true
 }
 
-export async function archiveTask(
-  app: App,
-  project: Project,
-  taskId: string,
-  markSelfWrite: MarkSelfWrite
-): Promise<void> {
+export async function archiveTask(app: App, project: Project, taskId: string, hooks: MoveHooks): Promise<void> {
   const task = findTaskById(project, taskId)
   if (!task) return
 
@@ -52,22 +59,17 @@ export async function archiveTask(
   await ensureFolder(app, archiveFolder)
 
   for (const t of subtree(task)) {
-    if (await moveTaskFile(app, t, archiveFolder, markSelfWrite)) t.archived = true
+    if (await moveTaskFile(app, t, archiveFolder, hooks)) t.archived = true
   }
 }
 
-export async function unarchiveTask(
-  app: App,
-  project: Project,
-  taskId: string,
-  markSelfWrite: MarkSelfWrite
-): Promise<void> {
+export async function unarchiveTask(app: App, project: Project, taskId: string, hooks: MoveHooks): Promise<void> {
   const task = findTaskById(project, taskId)
   if (!task) return
 
   const taskFolder = normalizePath(projectTaskFolder(app, project.filePath))
   for (const t of subtree(task)) {
-    if (await moveTaskFile(app, t, taskFolder, markSelfWrite)) t.archived = false
+    if (await moveTaskFile(app, t, taskFolder, hooks)) t.archived = false
   }
 }
 

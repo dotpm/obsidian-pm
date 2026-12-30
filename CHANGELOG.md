@@ -11,11 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added a calendar view that lays tasks out by month, week or five days, where dragging a task reschedules it and dragging its ends changes its dates ([#382](https://github.com/dotpm/obsidian-pm/issues/382))
 - The task name column in the table can now be resized
+- Note links in project and task descriptions can now be middle-clicked to open in a new tab
+- Added page previews on hover for note links in project descriptions and tasks opened in a tab
+
+### Changed
+
+- Renaming a project to a name already in use is now refused with a message ([#409](https://github.com/dotpm/obsidian-pm/issues/409))
 
 ### Fixed
 
+- Fixed views opened with sub-projects taking their title and new tasks from a sub-project
+- Fixed links to local files not opening from a project's description
+- Fixed links to notes in a project's description not opening from the project overview
 - Fixed table columns shifting left instead of widening when dragging a column edge to the right
 - Fixed resized table columns snapping back narrower when the table is wider than the view
+- Fixed table keyboard shortcuts firing while typing in a table cell in a pop-out window
+- Fixed the search carrying over to another project when switching from the view header ([#416](https://github.com/dotpm/obsidian-pm/issues/416))
+- Fixed renaming a project from its settings leaving a duplicate of the project in its old folder ([#409](https://github.com/dotpm/obsidian-pm/issues/409))
+- Fixed the project overview leaving sub-project tasks out of its progress, counts, and time ([#425](https://github.com/dotpm/obsidian-pm/issues/425))
+- Fixed archiving or unarchiving a task failing when another task already used its title ([#414](https://github.com/dotpm/obsidian-pm/issues/414))
 
 ## [2.6.0] - 2026-10-06
 
