@@ -796,6 +796,32 @@ describe('ProjectStore metadataCache fast path', () => {
     expect(content).toContain('second')
   })
 
+  it('keeps what the user wrote below the generated lists across saves', async () => {
+    const { store, app } = newStore()
+    const project = await store.createProject('Roadmap', 'Projects')
+    const task = await addNamed(store, project, 'Design')
+    await addNamed(store, project, 'Sketch', task.id)
+    const taskPath = expectDefined(task.filePath)
+    const addNotes = (content: string) => `${content}\n## Meeting notes\n\nAsk Anna about the budget.\n`
+    await editOnDisk(app, project.filePath, addNotes)
+    await editOnDisk(app, taskPath, addNotes)
+
+    const store2 = new ProjectStore(app, () => SETTINGS)
+    const reloaded = expectDefined(await store2.loadProject(fileAt(app, project.filePath)))
+    await store2.updateTask(reloaded, task.id, { status: 'done' })
+    await addNamed(store2, reloaded, 'Review', task.id)
+
+    for (const [path, heading, entries] of [
+      [project.filePath, '## Tasks', 1],
+      [taskPath, '## Subtasks', 2]
+    ] as const) {
+      const content = await app.vault.cachedRead(fileAt(app, path))
+      expect(content.split('Ask Anna about the budget.')).toHaveLength(2)
+      expect(content.split(heading)).toHaveLength(2)
+      expect(content.match(/^- \[.\] \[\[/gm)).toHaveLength(entries)
+    }
+  })
+
   it('an fm-only save on a cache-loaded task preserves the on-disk description', async () => {
     const { store, vault, app } = newStore()
     const project = await store.createProject('Preserve', 'Projects')
@@ -1344,6 +1370,17 @@ describe('ProjectStore.importNoteAsTask', () => {
     })
     return { store, vault, app, project, result }
   }
+
+  it('imports a note whole when it has a Subtasks heading of its own', async () => {
+    const { store, vault, app } = newStore()
+    const project = await store.createProject('Import', 'Projects')
+    const body = 'Paint the fence.\n\n## Subtasks\n- [ ] Buy paint\n- [ ] Sand the boards\n\n## Budget\n200'
+    const note = await vault.create('Notes/Fence.md', body)
+    await store.importNoteAsTask(project, note, { status: 'todo', priority: 'low', handling: 'move' })
+
+    const { task } = await store.loadTaskFile(fileAt(app, 'Projects/Import/_tasks/fence.md'))
+    expect(task?.description).toBe(body)
+  })
 
   it('copies a note into the tasks folder and keeps the original', async () => {
     const { vault, result } = await importInto('copy')
