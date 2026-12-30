@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed renaming a project from its settings leaving a duplicate of the project in its old folder ([#409](https://github.com/dotpm/obsidian-pm/issues/409))
 - Fixed the project overview leaving sub-project tasks out of its progress, counts, and time ([#425](https://github.com/dotpm/obsidian-pm/issues/425))
 - Fixed archiving or unarchiving a task failing when another task already used its title ([#414](https://github.com/dotpm/obsidian-pm/issues/414))
+- Fixed a note's own `## Tasks` or `## Subtasks` section, and anything written below the generated list, being deleted when the note is imported or saved
 
 ## [2.6.0] - 2026-10-06
 
